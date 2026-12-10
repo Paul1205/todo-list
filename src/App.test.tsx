@@ -187,4 +187,78 @@ describe('App', () => {
 			expect(screen.getByLabelText('Edit todo')).toHaveFocus();
 		});
 	});
+
+	it('filters todos by All, Active and Completed', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await addTodo(user, 'A');
+		await addTodo(user, 'B');
+		await user.click(within(itemFor('A')).getByRole('checkbox'));
+
+		const button = (name: string) => screen.getByRole('button', { name });
+		expect(button('All')).toHaveAttribute('aria-pressed', 'true');
+
+		await user.click(button('Active'));
+		expect(button('Active')).toHaveAttribute('aria-pressed', 'true');
+		expect(button('All')).toHaveAttribute('aria-pressed', 'false');
+		expect(screen.getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByText('B')).toBeInTheDocument();
+		// Counters always count every todo, not just the visible ones.
+		expect(screen.getByText('Active: 1')).toBeInTheDocument();
+		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
+
+		// Completing a todo in the Active view hides it.
+		await user.click(within(itemFor('B')).getByRole('checkbox'));
+		expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+		expect(screen.getByText('No active todos.')).toBeInTheDocument();
+
+		await user.click(button('Completed'));
+		expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+		await user.click(button('All'));
+		expect(screen.getAllByRole('listitem')).toHaveLength(2);
+		expect(screen.queryByText(/^No .* todos\.$/)).not.toBeInTheDocument();
+	});
+
+	it('shows no empty-filter message when there are no todos at all', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await user.click(screen.getByRole('button', { name: 'Completed' }));
+		expect(screen.queryByText('No completed todos.')).not.toBeInTheDocument();
+	});
+
+	it('clears completed todos and keeps active ones', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		const clear = screen.getByRole('button', { name: 'Clear completed' });
+		expect(clear).toBeDisabled();
+
+		await addTodo(user, 'Done 1');
+		await addTodo(user, 'Keep');
+		await addTodo(user, 'Done 2');
+		await user.click(within(itemFor('Done 1')).getByRole('checkbox'));
+		await user.click(within(itemFor('Done 2')).getByRole('checkbox'));
+		expect(clear).toBeEnabled();
+
+		await user.click(clear);
+		expect(screen.getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByText('Keep')).toBeInTheDocument();
+		expect(screen.getByText('Active: 1')).toBeInTheDocument();
+		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
+		expect(clear).toBeDisabled();
+		expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toHaveLength(1);
+	});
+
+	it('does not persist the filter across reloads', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await addTodo(user, 'A');
+		await user.click(screen.getByRole('button', { name: 'Completed' }));
+		expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+		cleanup();
+
+		render(<App />);
+		expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText('A')).toBeInTheDocument();
+	});
 });
