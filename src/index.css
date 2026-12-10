@@ -61,3 +61,21 @@ body {
 .TodoEditForm .TodoText {
 	flex: 1;
 }
+
+.TodoFilters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 1rem;
+	margin-top: 1em;
+}
+
+.TodoFilters [role='group'] {
+	display: flex;
+	gap: 5px;
+}
+
+.TodoFilters [aria-pressed='true'] {
+	font-weight: bold;
+}

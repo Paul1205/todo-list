@@ -17,7 +17,16 @@ export type TodoAction =
 	| { type: 'remove'; id: string }
 	| { type: 'toggle'; id: string }
 	| { type: 'setEditable'; id: string; isEditable: boolean }
-	| { type: 'save'; id: string; text: string };
+	| { type: 'save'; id: string; text: string }
+	| { type: 'clearCompleted' };
+
+export const FILTERS = ['All', 'Active', 'Completed'] as const;
+
+export type Filter = (typeof FILTERS)[number];
+
+export function filterTodos(todos: Todo[], filter: Filter): Todo[] {
+	return filter === 'All' ? todos : todos.filter((todo) => todo.status === filter);
+}
 
 export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 	switch (action.type) {
@@ -39,6 +48,8 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.map((todo) =>
 				todo.id === action.id ? { ...todo, text: action.text, isEditable: false } : todo,
 			);
+		case 'clearCompleted':
+			return todos.filter((todo) => todo.status !== COMPLETED);
 	}
 }
 
