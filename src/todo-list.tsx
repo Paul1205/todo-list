@@ -1,7 +1,14 @@
 import { memo } from 'react';
-import { TodoItem } from './todo-item';
+import { TodoItem, type TodoItemHandlers } from './todo-item';
+import type { Todo } from './todos';
 
-export const TodoList = memo(function TodoList({ todos, remove, handleStatus, activeTodos, completedTodos, editTodo, handleSave }) {
+interface TodoListProps extends TodoItemHandlers {
+	todos: Todo[];
+	activeTodos: number;
+	completedTodos: number;
+}
+
+export const TodoList = memo(function TodoList({ todos, remove, handleStatus, activeTodos, completedTodos, editTodo, handleSave }: TodoListProps) {
 	return (
 		<div>
 			<ul className="TodoList">

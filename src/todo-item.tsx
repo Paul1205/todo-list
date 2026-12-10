@@ -1,7 +1,18 @@
-import { memo, useState } from 'react';
-import { COMPLETED } from './todos';
+import { memo, useState, type SubmitEvent } from 'react';
+import { COMPLETED, type Todo } from './todos';
 
-export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, editTodo, handleSave }) {
+export interface TodoItemHandlers {
+	remove: (id: string) => void;
+	handleStatus: (id: string) => void;
+	editTodo: (id: string, isEditable: boolean) => void;
+	handleSave: (id: string, text: string) => void;
+}
+
+interface TodoItemProps extends TodoItemHandlers {
+	todo: Todo;
+}
+
+export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, editTodo, handleSave }: TodoItemProps) {
 	const { id, status, text, isEditable } = todo;
 	const [draft, setDraft] = useState(text);
 
@@ -10,7 +21,7 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 		editTodo(id, true);
 	};
 
-	const save = (event) => {
+	const save = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const trimmed = draft.trim();
 		if (!trimmed) return;
@@ -29,8 +40,8 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 					<input
 						className={`TodoText ${status}`}
 						value={draft}
-						onChange={(event) => setDraft(event.target.value)}
-						onKeyDown={(event) => event.key === 'Escape' && cancel()}
+						onChange={(event) => { setDraft(event.target.value); }}
+						onKeyDown={(event) => { if (event.key === 'Escape') cancel(); }}
 						aria-label="Edit todo"
 						autoFocus
 					/>
@@ -50,13 +61,13 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 					type="checkbox"
 					className="TodoInputCheckbox"
 					checked={status === COMPLETED}
-					onChange={() => handleStatus(id)}
+					onChange={() => { handleStatus(id); }}
 				/>
 				<span className={`TodoText ${status}`}>{text}</span>
 			</label>
 			<div className="TodoActions">
 				<button type="button" className="EditButton" onClick={startEditing}>Edit</button>
-				<button type="button" className="TodoRemoveButton" title="remove todo" onClick={() => remove(id)}>Delete</button>
+				<button type="button" className="TodoRemoveButton" title="remove todo" onClick={() => { remove(id); }}>Delete</button>
 			</div>
 		</li>
 	);

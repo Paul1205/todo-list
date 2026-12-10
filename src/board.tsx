@@ -12,11 +12,11 @@ export const Board = memo(function Board() {
 	}, [todos]);
 
 	// dispatch is stable, so these callbacks never change and memo'd children skip re-renders.
-	const addTodo = useCallback((text) => dispatch({ type: 'add', text }), []);
-	const remove = useCallback((id) => dispatch({ type: 'remove', id }), []);
-	const toggle = useCallback((id) => dispatch({ type: 'toggle', id }), []);
-	const editTodo = useCallback((id, isEditable) => dispatch({ type: 'setEditable', id, isEditable }), []);
-	const handleSave = useCallback((id, text) => dispatch({ type: 'save', id, text }), []);
+	const addTodo = useCallback((text: string) => { dispatch({ type: 'add', text }); }, []);
+	const remove = useCallback((id: string) => { dispatch({ type: 'remove', id }); }, []);
+	const toggle = useCallback((id: string) => { dispatch({ type: 'toggle', id }); }, []);
+	const editTodo = useCallback((id: string, isEditable: boolean) => { dispatch({ type: 'setEditable', id, isEditable }); }, []);
+	const handleSave = useCallback((id: string, text: string) => { dispatch({ type: 'save', id, text }); }, []);
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;

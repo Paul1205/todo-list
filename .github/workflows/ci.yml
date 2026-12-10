@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    name: Test and build (Node ${{ matrix.node-version }})
+    name: Lint, typecheck, test and build (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -28,5 +28,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
       - run: npm test -- --run
       - run: npm run build

@@ -1,14 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { App } from './App';
 import { STORAGE_KEY } from './todos';
 
-beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+beforeEach(() => {
+	localStorage.clear();
+});
+afterEach(() => {
+	cleanup();
+});
 
-async function addTodo(user, text) {
+async function addTodo(user: UserEvent, text: string) {
 	await user.type(screen.getByLabelText('New todo'), `${text}{Enter}`);
+}
+
+/** The list item that contains the given todo text. */
+function itemFor(text: string): HTMLElement {
+	const item = screen.getByText(text).closest('li');
+	if (!item) throw new Error(`No list item for "${text}"`);
+	return item;
 }
 
 describe('App', () => {
@@ -30,9 +41,9 @@ describe('App', () => {
 	it('gives every todo a unique id, so deleting one never removes another', async () => {
 		const user = userEvent.setup();
 		render(<App />);
-		for (let i = 0; i < 30; i++) await addTodo(user, `todo ${i}`);
+		for (let i = 0; i < 30; i++) await addTodo(user, `todo ${String(i)}`);
 
-		await user.click(within(screen.getByText('todo 5').closest('li')).getByRole('button', { name: 'Delete' }));
+		await user.click(within(itemFor('todo 5')).getByRole('button', { name: 'Delete' }));
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(29);
 		expect(screen.queryByText('todo 5')).not.toBeInTheDocument();
@@ -44,13 +55,13 @@ describe('App', () => {
 		await addTodo(user, 'A');
 		await addTodo(user, 'B');
 
-		const checkbox = within(screen.getByText('A').closest('li')).getByRole('checkbox');
+		const checkbox = within(itemFor('A')).getByRole('checkbox');
 		await user.click(checkbox);
 		expect(checkbox).toBeChecked();
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
 
-		await user.click(within(screen.getByText('A').closest('li')).getByRole('button', { name: 'Delete' }));
+		await user.click(within(itemFor('A')).getByRole('button', { name: 'Delete' }));
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
 	});
@@ -84,12 +95,29 @@ describe('App', () => {
 		render(<App />);
 		expect(screen.getByText('Keep me')).toBeInTheDocument();
 		expect(screen.getByRole('checkbox')).toBeChecked();
-		expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toHaveLength(1);
+		expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toHaveLength(1);
 	});
 
 	it('survives corrupt storage', () => {
 		localStorage.setItem(STORAGE_KEY, '{not json');
 		render(<App />);
 		expect(screen.getByText('Active: 0')).toBeInTheDocument();
+	});
+
+	it('drops malformed saved entries instead of crashing', () => {
+		localStorage.setItem(
+			STORAGE_KEY,
+			JSON.stringify([
+				{ id: '1', text: 'Valid', status: 'Active', isEditable: true },
+				{ id: 2, text: 'Bad id', status: 'Active' },
+				{ id: '3', text: 'Bad status', status: 'Done' },
+				null,
+			]),
+		);
+		render(<App />);
+		expect(screen.getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByText('Valid')).toBeInTheDocument();
+		// A todo saved mid-edit comes back in normal (non-edit) mode.
+		expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
 	});
 });
