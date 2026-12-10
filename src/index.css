@@ -32,11 +32,12 @@ body {
 }
 
 .TodoText.Active {
-	color: red;
+	/* #c00000 on white is 6.5:1; plain red (#ff0000) is only 4.0:1 and fails WCAG AA. */
+	color: #c00000;
 }
 
 .TodoText.Completed {
-	color: green;
+	color: #008000; /* 5.1:1 on white */
 	text-decoration: line-through;
 }
 
