@@ -1,0 +1,39 @@
+import { memo, useCallback, useEffect, useReducer } from 'react';
+import { TodoList } from './todo-list';
+import { Title } from './title';
+import { TodoForm } from './todo-form';
+import { ACTIVE, loadTodos, saveTodos, todosReducer } from './todos';
+
+export const Board = memo(function Board() {
+	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
+
+	useEffect(() => {
+		saveTodos(todos);
+	}, [todos]);
+
+	// dispatch is stable, so these callbacks never change and memo'd children skip re-renders.
+	const addTodo = useCallback((text) => dispatch({ type: 'add', text }), []);
+	const remove = useCallback((id) => dispatch({ type: 'remove', id }), []);
+	const toggle = useCallback((id) => dispatch({ type: 'toggle', id }), []);
+	const editTodo = useCallback((id, isEditable) => dispatch({ type: 'setEditable', id, isEditable }), []);
+	const handleSave = useCallback((id, text) => dispatch({ type: 'save', id, text }), []);
+
+	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
+	const completedTodos = todos.length - activeTodos;
+
+	return (
+		<div>
+			<Title />
+			<TodoForm addTodo={addTodo} />
+			<TodoList
+				todos={todos}
+				remove={remove}
+				handleStatus={toggle}
+				activeTodos={activeTodos}
+				completedTodos={completedTodos}
+				editTodo={editTodo}
+				handleSave={handleSave}
+			/>
+		</div>
+	);
+});
