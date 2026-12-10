@@ -2,6 +2,8 @@
 
 Todo list built with React 19, TypeScript and Vite. Todos are saved in the browser's `localStorage`.
 
+Live at **https://paul1205.github.io/todo-list/**, deployed by GitHub Actions on every push to `master` (`.github/workflows/deploy.yml`).
+
 Requires Node.js 22.13+ (or 24+).
 
 ```bash
