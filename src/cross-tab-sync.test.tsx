@@ -91,7 +91,7 @@ describe('cross-tab sync', () => {
 		const user = userEvent.setup();
 		render(<App />);
 		await addTodo(user, 'Editing here');
-		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		await user.click(screen.getByRole('button', { name: 'Edit "Editing here"' }));
 		await user.type(screen.getByLabelText('Edit todo'), ' draft');
 
 		const mine = onlySavedId();
