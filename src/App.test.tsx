@@ -43,7 +43,7 @@ describe('App', () => {
 		render(<App />);
 		for (let i = 0; i < 30; i++) await addTodo(user, `todo ${String(i)}`);
 
-		await user.click(within(itemFor('todo 5')).getByRole('button', { name: 'Delete' }));
+		await user.click(screen.getByRole('button', { name: 'Delete "todo 5"' }));
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(29);
 		expect(screen.queryByText('todo 5')).not.toBeInTheDocument();
@@ -61,7 +61,7 @@ describe('App', () => {
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
 
-		await user.click(within(itemFor('A')).getByRole('button', { name: 'Delete' }));
+		await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
 	});
@@ -71,13 +71,13 @@ describe('App', () => {
 		render(<App />);
 		await addTodo(user, 'Old');
 
-		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
 		await user.clear(screen.getByLabelText('Edit todo'));
 		await user.type(screen.getByLabelText('Edit todo'), 'Discarded');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		expect(screen.getByText('Old')).toBeInTheDocument();
 
-		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
 		expect(screen.getByLabelText('Edit todo')).toHaveValue('Old');
 		await user.clear(screen.getByLabelText('Edit todo'));
 		await user.type(screen.getByLabelText('Edit todo'), '  New  {Enter}');
@@ -118,6 +118,147 @@ describe('App', () => {
 		expect(screen.getAllByRole('listitem')).toHaveLength(1);
 		expect(screen.getByText('Valid')).toBeInTheDocument();
 		// A todo saved mid-edit comes back in normal (non-edit) mode.
-		expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Edit "Valid"' })).toBeInTheDocument();
+	});
+
+	describe('accessibility', () => {
+		it('names each Edit and Delete button after its todo', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'Buy milk');
+			await addTodo(user, 'Walk dog');
+
+			expect(within(itemFor('Buy milk')).getByRole('button', { name: 'Edit "Buy milk"' })).toBeInTheDocument();
+			expect(within(itemFor('Buy milk')).getByRole('button', { name: 'Delete "Buy milk"' })).toBeInTheDocument();
+			expect(within(itemFor('Walk dog')).getByRole('button', { name: 'Edit "Walk dog"' })).toBeInTheDocument();
+			expect(within(itemFor('Walk dog')).getByRole('button', { name: 'Delete "Walk dog"' })).toBeInTheDocument();
+
+			// The names follow the text when it is edited.
+			await user.click(screen.getByRole('button', { name: 'Edit "Walk dog"' }));
+			await user.clear(screen.getByLabelText('Edit todo'));
+			await user.type(screen.getByLabelText('Edit todo'), 'Walk cat{Enter}');
+			expect(screen.getByRole('button', { name: 'Delete "Walk cat"' })).toBeInTheDocument();
+		});
+
+		it('returns focus to the Edit button after save, cancel and Escape', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'Old');
+
+			await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
+			expect(screen.getByLabelText('Edit todo')).toHaveFocus();
+			await user.type(screen.getByLabelText('Edit todo'), ' and new{Enter}');
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+
+			await user.keyboard('{Enter}');
+			await user.click(screen.getByRole('button', { name: 'Cancel' }));
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+
+			await user.keyboard('{Enter}');
+			await user.keyboard('{Escape}');
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+		});
+
+		it('moves focus to the next row, then the previous row, then the new-todo input after delete', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'A');
+			await addTodo(user, 'B');
+			await addTodo(user, 'C');
+
+			await user.click(screen.getByRole('button', { name: 'Delete "B"' }));
+			expect(within(itemFor('C')).getByRole('checkbox')).toHaveFocus();
+
+			await user.click(screen.getByRole('button', { name: 'Delete "C"' }));
+			expect(within(itemFor('A')).getByRole('checkbox')).toHaveFocus();
+
+			await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
+			expect(screen.getByLabelText('New todo')).toHaveFocus();
+		});
+
+		it('focuses a neighbour that is being edited via its edit input', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'A');
+			await addTodo(user, 'B');
+
+			await user.click(screen.getByRole('button', { name: 'Edit "B"' }));
+			await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
+			expect(screen.getByLabelText('Edit todo')).toHaveFocus();
+		});
+	});
+
+	it('filters todos by All, Active and Completed', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await addTodo(user, 'A');
+		await addTodo(user, 'B');
+		await user.click(within(itemFor('A')).getByRole('checkbox'));
+
+		const button = (name: string) => screen.getByRole('button', { name });
+		expect(button('All')).toHaveAttribute('aria-pressed', 'true');
+
+		await user.click(button('Active'));
+		expect(button('Active')).toHaveAttribute('aria-pressed', 'true');
+		expect(button('All')).toHaveAttribute('aria-pressed', 'false');
+		expect(screen.getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByText('B')).toBeInTheDocument();
+		// Counters always count every todo, not just the visible ones.
+		expect(screen.getByText('Active: 1')).toBeInTheDocument();
+		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
+
+		// Completing a todo in the Active view hides it.
+		await user.click(within(itemFor('B')).getByRole('checkbox'));
+		expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+		expect(screen.getByText('No active todos.')).toBeInTheDocument();
+
+		await user.click(button('Completed'));
+		expect(screen.getAllByRole('listitem')).toHaveLength(2);
+
+		await user.click(button('All'));
+		expect(screen.getAllByRole('listitem')).toHaveLength(2);
+		expect(screen.queryByText(/^No .* todos\.$/)).not.toBeInTheDocument();
+	});
+
+	it('shows no empty-filter message when there are no todos at all', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await user.click(screen.getByRole('button', { name: 'Completed' }));
+		expect(screen.queryByText('No completed todos.')).not.toBeInTheDocument();
+	});
+
+	it('clears completed todos and keeps active ones', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		const clear = screen.getByRole('button', { name: 'Clear completed' });
+		expect(clear).toBeDisabled();
+
+		await addTodo(user, 'Done 1');
+		await addTodo(user, 'Keep');
+		await addTodo(user, 'Done 2');
+		await user.click(within(itemFor('Done 1')).getByRole('checkbox'));
+		await user.click(within(itemFor('Done 2')).getByRole('checkbox'));
+		expect(clear).toBeEnabled();
+
+		await user.click(clear);
+		expect(screen.getAllByRole('listitem')).toHaveLength(1);
+		expect(screen.getByText('Keep')).toBeInTheDocument();
+		expect(screen.getByText('Active: 1')).toBeInTheDocument();
+		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
+		expect(clear).toBeDisabled();
+		expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toHaveLength(1);
+	});
+
+	it('does not persist the filter across reloads', async () => {
+		const user = userEvent.setup();
+		render(<App />);
+		await addTodo(user, 'A');
+		await user.click(screen.getByRole('button', { name: 'Completed' }));
+		expect(screen.queryAllByRole('listitem')).toHaveLength(0);
+		cleanup();
+
+		render(<App />);
+		expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+		expect(screen.getByText('A')).toBeInTheDocument();
 	});
 });
