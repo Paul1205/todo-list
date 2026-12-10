@@ -3,7 +3,7 @@ import { TodoList } from './todo-list';
 import { Title } from './title';
 import { TodoForm } from './todo-form';
 import { TodoFilters } from './todo-filters';
-import { ACTIVE, filterTodos, loadTodos, saveTodos, todosReducer, type Filter } from './todos';
+import { ACTIVE, STORAGE_KEY, filterTodos, loadTodos, parseTodos, saveTodos, todosReducer, type Filter } from './todos';
 
 export const Board = memo(function Board() {
 	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
@@ -14,6 +14,19 @@ export const Board = memo(function Board() {
 	useEffect(() => {
 		saveTodos(todos);
 	}, [todos]);
+
+	// Other tabs write the same storage key. Without this, a tab left open keeps its stale list
+	// and its next change overwrites whatever the other tabs saved in the meantime.
+	useEffect(() => {
+		const onStorage = (event: StorageEvent) => {
+			if (event.storageArea !== localStorage) return;
+			// key is null when another tab called localStorage.clear().
+			if (event.key !== STORAGE_KEY && event.key !== null) return;
+			dispatch({ type: 'sync', todos: parseTodos(event.newValue) });
+		};
+		window.addEventListener('storage', onStorage);
+		return () => { window.removeEventListener('storage', onStorage); };
+	}, []);
 
 	// dispatch is stable, so these callbacks never change and memo'd children skip re-renders.
 	const addTodo = useCallback((text: string) => { dispatch({ type: 'add', text }); }, []);
