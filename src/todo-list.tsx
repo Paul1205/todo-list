@@ -10,7 +10,7 @@ interface TodoListProps extends TodoItemHandlers {
 	completedTodos: number;
 }
 
-export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, handleStatus, activeTodos, completedTodos, editTodo, handleSave }: TodoListProps) {
+export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, handleStatus, activeTodos, completedTodos, editTodo, handleSave, focusNewTodo }: TodoListProps) {
 	return (
 		<div>
 			<ul className="TodoList">
@@ -22,6 +22,7 @@ export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, ha
 						handleStatus={handleStatus}
 						editTodo={editTodo}
 						handleSave={handleSave}
+						focusNewTodo={focusNewTodo}
 					/>
 				))}
 			</ul>
