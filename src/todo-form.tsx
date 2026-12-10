@@ -1,9 +1,13 @@
-import { memo, useState } from 'react';
+import { memo, useState, type SubmitEvent } from 'react';
 
-export const TodoForm = memo(function TodoForm({ addTodo }) {
+interface TodoFormProps {
+	addTodo: (text: string) => void;
+}
+
+export const TodoForm = memo(function TodoForm({ addTodo }: TodoFormProps) {
 	const [value, setValue] = useState('');
 
-	const handleSubmit = (event) => {
+	const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const text = value.trim();
 		if (!text) return;
@@ -15,7 +19,7 @@ export const TodoForm = memo(function TodoForm({ addTodo }) {
 		<form className="TodoForm" onSubmit={handleSubmit}>
 			<input
 				value={value}
-				onChange={(event) => setValue(event.target.value)}
+				onChange={(event) => { setValue(event.target.value); }}
 				placeholder="Insert your todo"
 				aria-label="New todo"
 			/>
