@@ -1,7 +1,16 @@
 body {
-  margin: 0;
-  padding: 0;
-  font-family: sans-serif;
+	margin: 0;
+	padding: 0;
+	font-family: system-ui, sans-serif;
+}
+
+.App {
+	text-align: center;
+}
+
+.TodoList {
+	padding: 0;
+	list-style: none;
 }
 
 .TodoItem {
@@ -9,26 +18,46 @@ body {
 	align-items: center;
 	justify-content: space-between;
 	gap: 10px;
-	margin: 0.5em auto; 
+	margin: 0.5em auto;
 	width: 25rem;
+	max-width: calc(100% - 2rem);
+	box-sizing: border-box;
 	border: 1px solid black;
 	padding: 10px;
 }
 
-.TodoText.Active { 
-	color: red; 
+.TodoText {
+	text-align: left;
+	overflow-wrap: anywhere;
 }
 
-.TodoText.Completed { 
-	color: green; text-decoration: line-through; 
+.TodoText.Active {
+	color: red;
 }
 
-.TodoItem.isDisabled .TodoText {
-	border: unset;
-	background: unset;
+.TodoText.Completed {
+	color: green;
+	text-decoration: line-through;
 }
 
-.TodoContent, .TodoActions {
+.TodoContent,
+.TodoActions,
+.TodoForm,
+.TodoEditForm {
 	display: flex;
+	align-items: center;
 	gap: 5px;
+}
+
+.TodoForm {
+	justify-content: center;
+}
+
+.TodoEditForm {
+	flex: 1;
+	justify-content: space-between;
+}
+
+.TodoEditForm .TodoText {
+	flex: 1;
 }
