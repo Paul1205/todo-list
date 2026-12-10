@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useReducer } from 'react';
+import { memo, useCallback, useEffect, useReducer, useRef } from 'react';
 import { TodoList } from './todo-list';
 import { Title } from './title';
 import { TodoForm } from './todo-form';
@@ -6,6 +6,7 @@ import { ACTIVE, loadTodos, saveTodos, todosReducer } from './todos';
 
 export const Board = memo(function Board() {
 	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
+	const newTodoRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
 		saveTodos(todos);
@@ -17,6 +18,7 @@ export const Board = memo(function Board() {
 	const toggle = useCallback((id: string) => { dispatch({ type: 'toggle', id }); }, []);
 	const editTodo = useCallback((id: string, isEditable: boolean) => { dispatch({ type: 'setEditable', id, isEditable }); }, []);
 	const handleSave = useCallback((id: string, text: string) => { dispatch({ type: 'save', id, text }); }, []);
+	const focusNewTodo = useCallback(() => { newTodoRef.current?.focus(); }, []);
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;
@@ -24,7 +26,7 @@ export const Board = memo(function Board() {
 	return (
 		<div>
 			<Title />
-			<TodoForm addTodo={addTodo} />
+			<TodoForm addTodo={addTodo} inputRef={newTodoRef} />
 			<TodoList
 				todos={todos}
 				remove={remove}
@@ -33,6 +35,7 @@ export const Board = memo(function Board() {
 				completedTodos={completedTodos}
 				editTodo={editTodo}
 				handleSave={handleSave}
+				focusNewTodo={focusNewTodo}
 			/>
 		</div>
 	);

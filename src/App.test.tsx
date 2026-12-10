@@ -43,7 +43,7 @@ describe('App', () => {
 		render(<App />);
 		for (let i = 0; i < 30; i++) await addTodo(user, `todo ${String(i)}`);
 
-		await user.click(within(itemFor('todo 5')).getByRole('button', { name: 'Delete' }));
+		await user.click(screen.getByRole('button', { name: 'Delete "todo 5"' }));
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(29);
 		expect(screen.queryByText('todo 5')).not.toBeInTheDocument();
@@ -61,7 +61,7 @@ describe('App', () => {
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
 
-		await user.click(within(itemFor('A')).getByRole('button', { name: 'Delete' }));
+		await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
 		expect(screen.getByText('Active: 1')).toBeInTheDocument();
 		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
 	});
@@ -71,13 +71,13 @@ describe('App', () => {
 		render(<App />);
 		await addTodo(user, 'Old');
 
-		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
 		await user.clear(screen.getByLabelText('Edit todo'));
 		await user.type(screen.getByLabelText('Edit todo'), 'Discarded');
 		await user.click(screen.getByRole('button', { name: 'Cancel' }));
 		expect(screen.getByText('Old')).toBeInTheDocument();
 
-		await user.click(screen.getByRole('button', { name: 'Edit' }));
+		await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
 		expect(screen.getByLabelText('Edit todo')).toHaveValue('Old');
 		await user.clear(screen.getByLabelText('Edit todo'));
 		await user.type(screen.getByLabelText('Edit todo'), '  New  {Enter}');
@@ -118,6 +118,73 @@ describe('App', () => {
 		expect(screen.getAllByRole('listitem')).toHaveLength(1);
 		expect(screen.getByText('Valid')).toBeInTheDocument();
 		// A todo saved mid-edit comes back in normal (non-edit) mode.
-		expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Edit "Valid"' })).toBeInTheDocument();
+	});
+
+	describe('accessibility', () => {
+		it('names each Edit and Delete button after its todo', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'Buy milk');
+			await addTodo(user, 'Walk dog');
+
+			expect(within(itemFor('Buy milk')).getByRole('button', { name: 'Edit "Buy milk"' })).toBeInTheDocument();
+			expect(within(itemFor('Buy milk')).getByRole('button', { name: 'Delete "Buy milk"' })).toBeInTheDocument();
+			expect(within(itemFor('Walk dog')).getByRole('button', { name: 'Edit "Walk dog"' })).toBeInTheDocument();
+			expect(within(itemFor('Walk dog')).getByRole('button', { name: 'Delete "Walk dog"' })).toBeInTheDocument();
+
+			// The names follow the text when it is edited.
+			await user.click(screen.getByRole('button', { name: 'Edit "Walk dog"' }));
+			await user.clear(screen.getByLabelText('Edit todo'));
+			await user.type(screen.getByLabelText('Edit todo'), 'Walk cat{Enter}');
+			expect(screen.getByRole('button', { name: 'Delete "Walk cat"' })).toBeInTheDocument();
+		});
+
+		it('returns focus to the Edit button after save, cancel and Escape', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'Old');
+
+			await user.click(screen.getByRole('button', { name: 'Edit "Old"' }));
+			expect(screen.getByLabelText('Edit todo')).toHaveFocus();
+			await user.type(screen.getByLabelText('Edit todo'), ' and new{Enter}');
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+
+			await user.keyboard('{Enter}');
+			await user.click(screen.getByRole('button', { name: 'Cancel' }));
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+
+			await user.keyboard('{Enter}');
+			await user.keyboard('{Escape}');
+			expect(screen.getByRole('button', { name: 'Edit "Old and new"' })).toHaveFocus();
+		});
+
+		it('moves focus to the next row, then the previous row, then the new-todo input after delete', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'A');
+			await addTodo(user, 'B');
+			await addTodo(user, 'C');
+
+			await user.click(screen.getByRole('button', { name: 'Delete "B"' }));
+			expect(within(itemFor('C')).getByRole('checkbox')).toHaveFocus();
+
+			await user.click(screen.getByRole('button', { name: 'Delete "C"' }));
+			expect(within(itemFor('A')).getByRole('checkbox')).toHaveFocus();
+
+			await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
+			expect(screen.getByLabelText('New todo')).toHaveFocus();
+		});
+
+		it('focuses a neighbour that is being edited via its edit input', async () => {
+			const user = userEvent.setup();
+			render(<App />);
+			await addTodo(user, 'A');
+			await addTodo(user, 'B');
+
+			await user.click(screen.getByRole('button', { name: 'Edit "B"' }));
+			await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
+			expect(screen.getByLabelText('Edit todo')).toHaveFocus();
+		});
 	});
 });
