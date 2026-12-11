@@ -41,13 +41,19 @@ const PAIRS: [string, string, number][] = [
 	['muted', 'surface-hover', 4.5],
 	['muted', 'surface-sunken', 4.5],
 	['accent', 'surface', 4.5],
+	['accent', 'surface-hover', 4.5],
+	['medium', 'surface', 4.5],
+	['medium', 'surface-hover', 4.5],
+	['low', 'surface', 4.5],
+	['low', 'surface-hover', 4.5],
+	['danger', 'surface-hover', 4.5],
+	['bg', 'text', 4.5], // the undo toast inverts the page colours
 	['accent-text', 'accent', 4.5],
 	['accent-text', 'accent-hover', 4.5],
 	['danger', 'surface', 4.5],
 	['danger', 'danger-soft', 4.5],
 	['border-strong', 'surface', 3],
 	['border-strong', 'surface-hover', 3],
-	['accent', 'surface-hover', 3],
 ];
 
 describe.each(THEMES)('%s theme contrast', (theme) => {

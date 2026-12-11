@@ -24,6 +24,35 @@ const PATHS = {
 	),
 	moon: <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />,
 	check: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+	flag: (
+		<>
+			<path d="M5 21V4" />
+			<path d="M5 4h11l-2 4 2 4H5" />
+		</>
+	),
+	calendar: (
+		<>
+			<rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+			<path d="M3.5 10h17M8 3v4M16 3v4" />
+		</>
+	),
+	grip: (
+		<>
+			<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none" />
+		</>
+	),
+	search: (
+		<>
+			<circle cx="11" cy="11" r="6.5" />
+			<path d="m20 20-4.2-4.2" />
+		</>
+	),
+	x: <path d="M6 6l12 12M18 6 6 18" />,
 	sparkle: <path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7Z" />,
 } satisfies Record<string, ReactNode>;
 

@@ -1,24 +1,55 @@
-import { memo, useEffect, useRef, useState, type MouseEvent, type SubmitEvent } from 'react';
+import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { COMPLETED, type Todo } from './todos';
+import { describeDue } from './dates';
+import { TodoFieldsInputs } from './todo-fields';
+import { COMPLETED, PRIORITY_LABELS, type Priority, type Todo, type TodoFields } from './todos';
 
 export interface TodoItemHandlers {
 	remove: (id: string) => void;
 	handleStatus: (id: string) => void;
 	editTodo: (id: string, isEditable: boolean) => void;
-	handleSave: (id: string, text: string) => void;
+	handleSave: (id: string, fields: TodoFields) => void;
 	/** Called when deleting the last todo leaves no other row to move focus to. */
 	focusNewTodo: () => void;
 }
 
-interface TodoItemProps extends TodoItemHandlers {
-	todo: Todo;
+/** Reordering, provided by the list. */
+export interface TodoItemReorder {
+	/** Move the todo one visible row up (-1) or down (+1). */
+	moveBy: (id: string, step: -1 | 1) => void;
+	dragStart: (id: string, clientY: number) => void;
+	dragMove: (clientY: number) => void;
+	dragEnd: (commit: boolean) => void;
 }
 
-export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, editTodo, handleSave, focusNewTodo }: TodoItemProps) {
-	const { id, status, text, isEditable } = todo;
+interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
+	todo: Todo;
+	/** Vertical offset while a drag is in progress, in pixels. */
+	offset: number;
+	isDragging: boolean;
+}
+
+export const TodoItem = memo(function TodoItem({
+	todo,
+	remove,
+	handleStatus,
+	editTodo,
+	handleSave,
+	focusNewTodo,
+	moveBy,
+	dragStart,
+	dragMove,
+	dragEnd,
+	offset,
+	isDragging,
+}: TodoItemProps) {
+	const { id, status, text, isEditable, priority, due } = todo;
 	const [draft, setDraft] = useState(text);
+	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
+	const [draftDue, setDraftDue] = useState(due);
 	const editButtonRef = useRef<HTMLButtonElement>(null);
+	const metaId = useId();
+	const checkboxId = useId();
 	// Set when Save or Cancel closes the editor, so focus returns to this row's Edit button
 	// instead of falling back to <body> when the edit form unmounts.
 	const restoreFocus = useRef(false);
@@ -31,7 +62,10 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 	}, [isEditable]);
 
 	const startEditing = () => {
-		setDraft(text); // always start from the current text, never a stale draft
+		// Always start from the current values, never a stale draft.
+		setDraft(text);
+		setDraftPriority(priority);
+		setDraftDue(due);
 		editTodo(id, true);
 	};
 
@@ -40,7 +74,7 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 		const trimmed = draft.trim();
 		if (!trimmed) return;
 		restoreFocus.current = true;
-		handleSave(id, trimmed);
+		handleSave(id, { text: trimmed, priority: draftPriority, due: draftDue });
 	};
 
 	const cancel = () => {
@@ -61,9 +95,11 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 		remove(id);
 	};
 
+	const style: CSSProperties | undefined = offset ? { transform: `translateY(${String(offset)}px)` } : undefined;
+
 	if (isEditable) {
 		return (
-			<li className="TodoItem isEditing">
+			<li className="TodoItem isEditing" data-id={id} style={style}>
 				<form className="TodoEditForm" onSubmit={save}>
 					<input
 						className="TodoEditInput"
@@ -74,26 +110,110 @@ export const TodoItem = memo(function TodoItem({ todo, remove, handleStatus, edi
 						autoComplete="off"
 						autoFocus
 					/>
-					<div className="TodoEditActions">
-						<button type="button" className="Button Button--ghost" onClick={cancel}>Cancel</button>
-						<button type="submit" className="Button Button--primary" disabled={!draft.trim()}>Save</button>
+					<div className="TodoEditFields">
+						<TodoFieldsInputs priority={draftPriority} setPriority={setDraftPriority} due={draftDue} setDue={setDraftDue} />
+						<div className="TodoEditActions">
+							<button type="button" className="Button Button--ghost" onClick={cancel}>Cancel</button>
+							<button type="submit" className="Button Button--primary" disabled={!draft.trim()}>Save</button>
+						</div>
 					</div>
 				</form>
 			</li>
 		);
 	}
 
+	const completed = status === COMPLETED;
+	const dueInfo = due ? describeDue(due) : null;
+	const hasMeta = priority !== 'none' || dueInfo !== null;
+	const description = [
+		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,
+		dueInfo === null ? null : `${dueInfo.tone === 'overdue' && !completed ? 'Overdue, due' : 'Due'} ${dueInfo.label}`,
+	]
+		.filter(Boolean)
+		.join(', ');
+
+	// Alt+Up/Down moves the row from anywhere inside it; on the drag handle plain arrows work too.
+	const onRowKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
+		if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+		event.preventDefault();
+		moveBy(id, event.key === 'ArrowUp' ? -1 : 1);
+	};
+
+	const onHandleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+		if (event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+		event.preventDefault();
+		moveBy(id, event.key === 'ArrowUp' ? -1 : 1);
+	};
+
+	const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		dragStart(id, event.clientY);
+	};
+
+	const onPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+		if (!isDragging) return;
+		event.currentTarget.releasePointerCapture(event.pointerId);
+		dragEnd(true);
+	};
+
 	return (
-		<li className={`TodoItem ${status}`}>
-			<label className="TodoContent">
+		<li
+			className={`TodoItem ${status}${isDragging ? ' isDragging' : ''}`}
+			data-id={id}
+			style={style}
+			onKeyDown={onRowKeyDown}
+		>
+			<button
+				type="button"
+				className="DragHandle"
+				aria-label={`Reorder "${text}"`}
+				aria-keyshortcuts="ArrowUp ArrowDown"
+				title="Drag, or use the arrow keys, to reorder"
+				onKeyDown={onHandleKeyDown}
+				onPointerDown={onPointerDown}
+				onPointerMove={(event) => { if (isDragging) dragMove(event.clientY); }}
+				onPointerUp={onPointerUp}
+				onPointerCancel={() => { if (isDragging) dragEnd(false); }}
+			>
+				<Icon name="grip" width={16} height={16} />
+			</button>
+			{/* The chips sit outside the label, so the checkbox is named by the text alone and
+			    described by the chips. */}
+			<div className="TodoContent">
 				<input
+					id={checkboxId}
 					type="checkbox"
 					className="Checkbox"
-					checked={status === COMPLETED}
+					checked={completed}
 					onChange={() => { handleStatus(id); }}
+					aria-describedby={hasMeta ? metaId : undefined}
 				/>
-				<span className="TodoText">{text}</span>
-			</label>
+				<div className="TodoBody">
+					<label htmlFor={checkboxId} className="TodoText">{text}</label>
+					{hasMeta && (
+						<>
+							{/* Screen readers get one plain sentence; the chips are visual only. */}
+							<span className="sr-only" id={metaId}>{description}</span>
+							<span className="TodoMeta" aria-hidden="true">
+								{priority !== 'none' && (
+									<span className={`Chip Chip--${priority}`}>
+										<Icon name="flag" width={12} height={12} />
+										{PRIORITY_LABELS[priority]}
+									</span>
+								)}
+								{dueInfo && (
+									<span className={`Chip Chip--due-${completed ? 'done' : dueInfo.tone}`}>
+										<Icon name="calendar" width={12} height={12} />
+										{dueInfo.label}
+									</span>
+								)}
+							</span>
+						</>
+					)}
+				</div>
+			</div>
 			<div className="TodoActions">
 				{/* The names include the todo text so screen-reader users can tell rows apart. */}
 				<button

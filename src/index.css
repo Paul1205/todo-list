@@ -22,6 +22,8 @@
 	--accent-soft: light-dark(#eeeefe, #25234a);
 	--danger: light-dark(#c0262d, #ff8a8f);
 	--danger-soft: light-dark(#fdecec, #3a1d20);
+	--medium: light-dark(#9a5800, #f2b14c);
+	--low: light-dark(#2563c9, #7fb0ff);
 
 	--radius: 14px;
 	--radius-small: 9px;
@@ -251,11 +253,21 @@ button:disabled {
 /* New-todo form */
 
 .TodoForm {
+	padding: 0.5rem 0.5rem 0.625rem 1rem;
+	transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.TodoForm-row {
 	display: flex;
 	align-items: center;
 	gap: 0.625rem;
-	padding: 0.5rem 0.5rem 0.5rem 1rem;
-	transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.TodoForm-fields {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	margin: 0.375rem 0 0 1.75rem;
 }
 
 .TodoForm:focus-within {
@@ -268,7 +280,7 @@ button:disabled {
 	color: var(--muted);
 }
 
-.TodoForm input {
+.TodoForm-row > input {
 	flex: 1;
 	min-width: 0;
 	height: 2.25rem;
@@ -277,13 +289,104 @@ button:disabled {
 	font-size: 1rem;
 }
 
-.TodoForm input:focus-visible {
+.TodoForm-row > input:focus-visible {
 	outline: none; /* the whole card shows the focus ring */
 }
 
 input::placeholder {
 	color: var(--muted);
 	opacity: 1;
+}
+
+/* Priority and due-date pickers */
+
+.Field {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	height: 1.875rem;
+	padding: 0 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	color: var(--muted);
+	font-size: 0.8125rem;
+	font-weight: 500;
+	transition: border-color 150ms ease, color 150ms ease, background-color 150ms ease;
+}
+
+.Field:hover {
+	border-color: var(--border-strong);
+	color: var(--text);
+}
+
+.Field:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.Field select,
+.Field input {
+	height: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font-size: inherit;
+	font-weight: inherit;
+	cursor: pointer;
+}
+
+.Field select:focus-visible,
+.Field input:focus-visible {
+	outline: none; /* the pill shows the focus ring */
+}
+
+.Field select {
+	appearance: none;
+}
+
+.Field option {
+	background: var(--surface);
+	color: var(--text);
+}
+
+.Field-placeholder {
+	display: none;
+}
+
+/* An empty date field shows "Due date"; the (invisible) input still covers the pill, so a click
+   opens the picker, and it reappears as soon as it has focus. */
+.Field--date:not(.hasValue):not(:focus-within) .Field-placeholder {
+	display: inline;
+}
+
+.Field--date:not(.hasValue):not(:focus-within) input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	opacity: 0;
+}
+
+.Field input::-webkit-calendar-picker-indicator {
+	display: none;
+}
+
+.Field--priority-high {
+	color: var(--danger);
+}
+
+.Field--priority-medium {
+	color: var(--medium);
+}
+
+.Field--priority-low {
+	color: var(--low);
+}
+
+.Field.hasValue {
+	color: var(--text);
 }
 
 /* Toolbar and filters */
@@ -295,6 +398,62 @@ input::placeholder {
 	justify-content: space-between;
 	gap: 0.75rem;
 	margin: 1.5rem 0 0.75rem;
+}
+
+.Search {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex: 0 1 15rem;
+	min-width: 10rem;
+	height: 2.25rem;
+	padding: 0 0.375rem 0 0.75rem;
+	gap: 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 11px;
+	background: var(--surface);
+	color: var(--muted);
+	transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.Search:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.Search input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font-size: 0.875rem;
+}
+
+.Search input:focus-visible {
+	outline: none;
+}
+
+.Search input::-webkit-search-cancel-button {
+	appearance: none;
+}
+
+.Search-clear {
+	display: grid;
+	place-items: center;
+	width: 1.5rem;
+	height: 1.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--muted);
+}
+
+.Search-clear:hover {
+	background: var(--surface-sunken);
+	color: var(--text);
 }
 
 .TodoFilters {
@@ -345,10 +504,52 @@ input::placeholder {
 	align-items: center;
 	gap: 0.5rem;
 	min-height: 3.5rem;
-	padding: 0.5rem 0.5rem 0.5rem 1rem;
+	padding: 0.5rem 0.5rem 0.5rem 1.25rem;
 	border-bottom: 1px solid var(--border);
+	background: var(--surface);
 	transition: background-color 150ms ease;
 	animation: rise 280ms var(--ease-out);
+}
+
+/* While a row is dragged, the others slide aside to make room. */
+.TodoList.isReordering .TodoItem {
+	transition: transform 200ms var(--ease-out);
+}
+
+.TodoList.isReordering .TodoItem.isDragging {
+	z-index: 1;
+	transition: none;
+	border-radius: var(--radius-small);
+	background: var(--surface);
+	box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.25), 0 0 0 1px var(--border);
+	cursor: grabbing;
+}
+
+.DragHandle {
+	position: absolute;
+	top: 50%;
+	left: 0;
+	translate: 0 -50%;
+	display: grid;
+	place-items: center;
+	width: 1.25rem;
+	height: 2.25rem;
+	padding: 0;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--muted);
+	cursor: grab;
+	touch-action: none;
+	transition: opacity 150ms ease, color 150ms ease;
+}
+
+.DragHandle:hover {
+	color: var(--text);
+}
+
+.isDragging .DragHandle {
+	cursor: grabbing;
 }
 
 .TodoItem:hover {
@@ -362,7 +563,17 @@ input::placeholder {
 	gap: 0.875rem;
 	min-width: 0;
 	padding: 0.25rem 0;
+}
+
+.TodoText {
 	cursor: pointer;
+}
+
+.TodoBody {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	min-width: 0;
 }
 
 .TodoText {
@@ -376,6 +587,47 @@ input::placeholder {
 	text-decoration-color: var(--border-strong);
 }
 
+.TodoMeta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+}
+
+.Chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	height: 1.375rem;
+	padding: 0 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-weight: 500;
+	line-height: 1;
+}
+
+.Chip--high,
+.Chip--due-overdue {
+	color: var(--danger);
+}
+
+.Chip--medium {
+	color: var(--medium);
+}
+
+.Chip--low {
+	color: var(--low);
+}
+
+.Chip--due-today {
+	color: var(--accent);
+}
+
+.TodoItem.Completed .Chip {
+	color: var(--muted);
+}
+
 .TodoActions {
 	display: flex;
 	gap: 2px;
@@ -385,12 +637,14 @@ input::placeholder {
 /* With a mouse, row actions appear on hover. They stay focusable while hidden, and keyboard
    focus inside the row reveals them. Touch screens always show them. */
 @media (hover: hover) and (pointer: fine) {
-	.TodoActions {
+	.TodoActions,
+	.DragHandle {
 		opacity: 0;
 	}
 
-	.TodoItem:hover .TodoActions,
-	.TodoItem:focus-within .TodoActions {
+	.TodoItem:hover :is(.TodoActions, .DragHandle),
+	.TodoItem:focus-within :is(.TodoActions, .DragHandle),
+	.TodoItem.isDragging .DragHandle {
 		opacity: 1;
 	}
 }
@@ -464,11 +718,21 @@ input::placeholder {
 	outline: none;
 }
 
+.TodoEditFields {
+	display: flex;
+	flex: 1 1 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+}
+
 .TodoEditActions {
 	display: flex;
 	gap: 0.375rem;
 	margin-left: auto;
 }
+
+
 
 .TodoItem.isEditing {
 	background: var(--surface-hover);
@@ -530,6 +794,122 @@ input::placeholder {
 	font-variant-numeric: tabular-nums;
 }
 
+/* Shortcuts hint (only useful with a keyboard) */
+
+.Shortcuts {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.5rem 1.25rem;
+	margin: 1.5rem 0 0;
+	color: var(--muted);
+	font-size: 0.75rem;
+}
+
+kbd {
+	display: inline-block;
+	min-width: 1.25rem;
+	padding: 0.0625rem 0.3125rem;
+	border: 1px solid var(--border);
+	border-bottom-width: 2px;
+	border-radius: 5px;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	font-size: 0.6875rem;
+	font-weight: 600;
+	text-align: center;
+}
+
+@media (hover: none) {
+	.Shortcuts {
+		display: none;
+	}
+}
+
+/* Undo toast */
+
+.ToastRegion {
+	position: fixed;
+	left: 50%;
+	bottom: max(1.25rem, env(safe-area-inset-bottom));
+	z-index: 10;
+	transform: translateX(-50%);
+	width: max-content;
+	max-width: calc(100vw - 2rem);
+}
+
+.Toast {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.375rem 0.375rem 0.375rem 1rem;
+	border-radius: 12px;
+	background: var(--text);
+	color: var(--bg);
+	box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.35);
+	font-size: 0.875rem;
+	animation: toast-in 260ms var(--ease-out);
+}
+
+.Toast-message {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 22rem;
+}
+
+.Toast-undo,
+.Toast-close {
+	height: 2rem;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: inherit;
+	font-weight: 700;
+}
+
+.Toast-undo {
+	padding: 0 0.75rem;
+}
+
+.Toast-close {
+	display: grid;
+	place-items: center;
+	width: 2rem;
+	padding: 0;
+	opacity: 0.75;
+}
+
+.Toast-undo:hover,
+.Toast-close:hover {
+	background: rgb(127 127 127 / 0.25);
+	opacity: 1;
+}
+
+.Toast :focus-visible {
+	outline-color: var(--bg);
+}
+
+@keyframes toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(12px) scale(0.98);
+	}
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+
 /* Motion */
 
 @keyframes rise {
@@ -557,8 +937,9 @@ input::placeholder {
 		justify-content: stretch;
 	}
 
-	.TodoFilters {
-		flex: 1;
+	.TodoFilters,
+	.Search {
+		flex: 1 1 100%;
 	}
 
 	.Segment {
