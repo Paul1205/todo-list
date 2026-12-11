@@ -56,7 +56,7 @@ describe('cross-tab sync', () => {
 		);
 
 		expect(screen.getByText('From other tab')).toBeInTheDocument();
-		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
+		expect(screen.getByText('1 completed')).toBeInTheDocument();
 
 		await addTodo(user, 'Added after sync');
 		expect(saved()).toEqual([

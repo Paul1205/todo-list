@@ -33,7 +33,7 @@ describe('App', () => {
 		await addTodo(user, '   ');
 
 		expect(screen.getAllByRole('listitem')).toHaveLength(2);
-		expect(screen.getByText('Active: 2')).toBeInTheDocument();
+		expect(screen.getByText('2 active')).toBeInTheDocument();
 		expect(screen.getByLabelText('New todo')).toHaveValue('   ');
 		expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
 	});
@@ -58,12 +58,12 @@ describe('App', () => {
 		const checkbox = within(itemFor('A')).getByRole('checkbox');
 		await user.click(checkbox);
 		expect(checkbox).toBeChecked();
-		expect(screen.getByText('Active: 1')).toBeInTheDocument();
-		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
+		expect(screen.getByText('1 active')).toBeInTheDocument();
+		expect(screen.getByText('1 completed')).toBeInTheDocument();
 
 		await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
-		expect(screen.getByText('Active: 1')).toBeInTheDocument();
-		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
+		expect(screen.getByText('1 active')).toBeInTheDocument();
+		expect(screen.getByText('0 completed')).toBeInTheDocument();
 	});
 
 	it('edits, cancels and saves a todo', async () => {
@@ -101,7 +101,7 @@ describe('App', () => {
 	it('survives corrupt storage', () => {
 		localStorage.setItem(STORAGE_KEY, '{not json');
 		render(<App />);
-		expect(screen.getByText('Active: 0')).toBeInTheDocument();
+		expect(screen.getByText('0 active')).toBeInTheDocument();
 	});
 
 	it('drops malformed saved entries instead of crashing', () => {
@@ -204,8 +204,8 @@ describe('App', () => {
 		expect(screen.getAllByRole('listitem')).toHaveLength(1);
 		expect(screen.getByText('B')).toBeInTheDocument();
 		// Counters always count every todo, not just the visible ones.
-		expect(screen.getByText('Active: 1')).toBeInTheDocument();
-		expect(screen.getByText('Completed: 1')).toBeInTheDocument();
+		expect(screen.getByText('1 active')).toBeInTheDocument();
+		expect(screen.getByText('1 completed')).toBeInTheDocument();
 
 		// Completing a todo in the Active view hides it.
 		await user.click(within(itemFor('B')).getByRole('checkbox'));
@@ -243,8 +243,8 @@ describe('App', () => {
 		await user.click(clear);
 		expect(screen.getAllByRole('listitem')).toHaveLength(1);
 		expect(screen.getByText('Keep')).toBeInTheDocument();
-		expect(screen.getByText('Active: 1')).toBeInTheDocument();
-		expect(screen.getByText('Completed: 0')).toBeInTheDocument();
+		expect(screen.getByText('1 active')).toBeInTheDocument();
+		expect(screen.getByText('0 completed')).toBeInTheDocument();
 		expect(clear).toBeDisabled();
 		expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toHaveLength(1);
 	});

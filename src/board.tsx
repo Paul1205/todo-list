@@ -3,6 +3,7 @@ import { TodoList } from './todo-list';
 import { Title } from './title';
 import { TodoForm } from './todo-form';
 import { TodoFilters } from './todo-filters';
+import { Icon } from './icons';
 import { ACTIVE, STORAGE_KEY, filterTodos, loadTodos, parseTodos, saveTodos, todosReducer, type Filter } from './todos';
 
 export const Board = memo(function Board() {
@@ -39,28 +40,64 @@ export const Board = memo(function Board() {
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;
+	const percentDone = todos.length === 0 ? 0 : Math.round((completedTodos / todos.length) * 100);
 
 	return (
-		<div>
+		<div className="Board">
 			<Title />
+
+			<div className="Progress">
+				<div
+					className="Progress-track"
+					role="progressbar"
+					aria-label="Todos completed"
+					aria-valuemin={0}
+					aria-valuemax={todos.length}
+					aria-valuenow={completedTodos}
+					aria-valuetext={`${String(completedTodos)} of ${String(todos.length)} done`}
+				>
+					<div className="Progress-bar" style={{ width: `${String(percentDone)}%` }} />
+				</div>
+				<span className="Progress-label" aria-hidden="true">
+					{completedTodos} of {todos.length} done
+				</span>
+			</div>
+
 			<TodoForm addTodo={addTodo} inputRef={newTodoRef} />
-			<TodoFilters
-				filter={filter}
-				setFilter={setFilter}
-				completedTodos={completedTodos}
-				clearCompleted={clearCompleted}
-			/>
-			<TodoList
-				todos={filterTodos(todos, filter)}
-				emptyMessage={todos.length > 0 ? `No ${filter.toLowerCase()} todos.` : null}
-				remove={remove}
-				handleStatus={toggle}
-				activeTodos={activeTodos}
-				completedTodos={completedTodos}
-				editTodo={editTodo}
-				handleSave={handleSave}
-				focusNewTodo={focusNewTodo}
-			/>
+
+			<div className="Toolbar">
+				<TodoFilters filter={filter} setFilter={setFilter} />
+			</div>
+
+			<section className="Card ListCard" aria-label="Todos">
+				{todos.length === 0 ? (
+					<div className="EmptyState">
+						<Icon name="sparkle" width={28} height={28} />
+						<p className="EmptyState-title">Nothing on your list</p>
+						<p className="EmptyState-text">Add a task above to get started.</p>
+					</div>
+				) : (
+					<TodoList
+						todos={filterTodos(todos, filter)}
+						emptyMessage={`No ${filter.toLowerCase()} todos.`}
+						remove={remove}
+						handleStatus={toggle}
+						editTodo={editTodo}
+						handleSave={handleSave}
+						focusNewTodo={focusNewTodo}
+					/>
+				)}
+				<footer className="ListFooter">
+					<p className="Counts">
+						<span>{activeTodos} active</span>
+						<span aria-hidden="true">·</span>
+						<span>{completedTodos} completed</span>
+					</p>
+					<button type="button" className="Button Button--ghost Button--small" onClick={clearCompleted} disabled={completedTodos === 0}>
+						Clear completed
+					</button>
+				</footer>
+			</section>
 		</div>
 	);
 });

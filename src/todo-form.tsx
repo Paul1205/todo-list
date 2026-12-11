@@ -1,4 +1,5 @@
 import { memo, useState, type Ref, type SubmitEvent } from 'react';
+import { Icon } from './icons';
 
 interface TodoFormProps {
 	addTodo: (text: string) => void;
@@ -17,15 +18,18 @@ export const TodoForm = memo(function TodoForm({ addTodo, inputRef }: TodoFormPr
 	};
 
 	return (
-		<form className="TodoForm" onSubmit={handleSubmit}>
+		<form className="TodoForm Card" onSubmit={handleSubmit}>
+			<Icon name="plus" className="TodoForm-icon" />
 			<input
 				ref={inputRef}
 				value={value}
 				onChange={(event) => { setValue(event.target.value); }}
-				placeholder="Insert your todo"
+				placeholder="Add a task…"
 				aria-label="New todo"
+				autoComplete="off"
+				enterKeyHint="done"
 			/>
-			<button type="submit" disabled={!value.trim()}>
+			<button type="submit" className="Button Button--primary" disabled={!value.trim()}>
 				Add
 			</button>
 		</form>
