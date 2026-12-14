@@ -6,6 +6,8 @@ import { TodoFilters } from './todo-filters';
 import { TodoSearch } from './todo-search';
 import { UndoToast } from './undo-toast';
 import { Icon } from './icons';
+import { useToday } from './use-today';
+import { isLetter, isTyping } from './keys';
 import {
 	ACTIVE,
 	STORAGE_KEY,
@@ -27,16 +29,9 @@ interface Undo {
 	removed: RemovedTodo[];
 }
 
-/** True when a key press is going into a text field, where shortcuts must not fire. */
-function isTyping(target: EventTarget | null): boolean {
-	return (
-		target instanceof HTMLElement &&
-		(target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
-	);
-}
-
 export const Board = memo(function Board() {
 	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
+	const today = useToday();
 	const newTodoRef = useRef<HTMLInputElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	// The view filter and search are UI state only: they are not saved, so a reload shows everything.
@@ -105,13 +100,13 @@ export const Board = memo(function Board() {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isTyping(event.target)) return;
 			const mod = event.ctrlKey || event.metaKey;
-			if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+			if (mod && !event.shiftKey && !event.altKey && isLetter(event, 'z')) {
 				event.preventDefault();
 				undoRemove();
 				return;
 			}
 			if (mod || event.altKey) return;
-			if (event.key === 'n' || event.key === 'N') {
+			if (isLetter(event, 'n')) {
 				event.preventDefault();
 				newTodoRef.current?.focus();
 			} else if (event.key === '/') {
@@ -155,7 +150,7 @@ export const Board = memo(function Board() {
 
 	return (
 		<div className="Board">
-			<Title />
+			<Title today={today} />
 
 			<div className="Progress">
 				<div
@@ -191,6 +186,7 @@ export const Board = memo(function Board() {
 				) : (
 					<TodoList
 						todos={filterTodos(todos, filter, query)}
+						today={today}
 						emptyMessage={emptyMessage}
 						remove={remove}
 						handleStatus={toggle}

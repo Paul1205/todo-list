@@ -104,6 +104,22 @@ describe('priorities and due dates', () => {
 	});
 });
 
+describe('day change', () => {
+	it('relabels due dates and the header at midnight without a reload', () => {
+		vi.useFakeTimers({ now: new Date(2026, 11, 14, 23, 59, 50), toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+		seed([{ id: '1', text: 'Pay rent', status: 'Active', due: '2026-12-14' }]);
+		render(<App />);
+		expect(within(itemFor('Pay rent')).getByText('Today')).toBeInTheDocument();
+		expect(screen.getByText(/December 14/)).toBeInTheDocument();
+
+		act(() => { vi.advanceTimersByTime(20_000); });
+
+		expect(within(itemFor('Pay rent')).getByText('Yesterday')).toBeInTheDocument();
+		expect(within(itemFor('Pay rent')).getByText('Overdue, due Yesterday')).toBeInTheDocument();
+		expect(screen.getByText(/December 15/)).toBeInTheDocument();
+	});
+});
+
 describe('describeDue', () => {
 	const now = new Date(2026, 11, 11, 23, 30); // late evening, to catch UTC off-by-one bugs
 
@@ -241,6 +257,34 @@ describe('reordering', () => {
 		expect(itemFor('A').style.transform).toBe('');
 	});
 
+	it('cancels a drag when another tab changes the list mid-drag', () => {
+		abc();
+		render(<App />);
+		screen.getAllByRole('listitem').forEach((row, index) => {
+			vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, index * 50, 400, 50));
+		});
+		const handle = screen.getByRole('button', { name: 'Reorder "A"' });
+		handle.setPointerCapture = vi.fn();
+		handle.releasePointerCapture = vi.fn();
+		fireEvent.pointerDown(handle, { button: 0, clientY: 25, pointerId: 1 });
+		fireEvent.pointerMove(handle, { clientY: 90, pointerId: 1 });
+
+		// Another tab inserts a todo at the top while A is held over B's slot.
+		const newValue = JSON.stringify([
+			{ id: 'x', text: 'X', status: 'Active' },
+			...(saved() as Todo[]),
+		]);
+		localStorage.setItem(STORAGE_KEY, newValue);
+		act(() => {
+			window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue, storageArea: localStorage }));
+		});
+		fireEvent.pointerUp(handle, { clientY: 90, pointerId: 1 });
+
+		expect(visibleTexts()).toEqual(['X', 'A', 'B', 'C']);
+		expect(itemFor('A')).not.toHaveClass('isDragging');
+		expect(screen.getByText('Reorder cancelled because the list changed.')).toBeInTheDocument();
+	});
+
 	it('does not move when a drag is cancelled', () => {
 		abc();
 		render(<App />);
@@ -294,6 +338,26 @@ describe('undo', () => {
 		expect(visibleTexts()).toEqual(['Done 1', 'Keep', 'Done 2']);
 		expect(within(itemFor('Done 1')).getByText('High')).toBeInTheDocument();
 		expect(screen.getByText('2 todos restored.')).toBeInTheDocument();
+	});
+
+	it('undoes with Ctrl+Z straight after a delete, while focus is on the next row', async () => {
+		const user = userEvent.setup();
+		seed([{ id: '1', text: 'A', status: 'Active' }, { id: '2', text: 'B', status: 'Active' }]);
+		render(<App />);
+		await user.click(screen.getByRole('button', { name: 'Delete "A"' }));
+		// Delete moves focus to the neighbouring row's checkbox, which is not a text field.
+		expect(within(itemFor('B')).getByRole('checkbox')).toHaveFocus();
+		await user.keyboard('{Control>}z{/Control}');
+		expect(visibleTexts()).toEqual(['A', 'B']);
+	});
+
+	it('undoes with Ctrl+Z on a non-Latin keyboard layout', () => {
+		seed([{ id: '1', text: 'A', status: 'Active' }]);
+		render(<App />);
+		fireEvent.click(screen.getByRole('button', { name: 'Delete "A"' }));
+		// A Russian layout reports the key under Z as "я"; the physical key code is still KeyZ.
+		fireEvent.keyDown(document.body, { key: 'я', code: 'KeyZ', ctrlKey: true });
+		expect(visibleTexts()).toEqual(['A']);
 	});
 
 	it('does not hijack Ctrl+Z while typing', async () => {

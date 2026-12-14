@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { describeDue } from './dates';
+import { dateFromISO, describeDue } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
 import { COMPLETED, PRIORITY_LABELS, type Priority, type Todo, type TodoFields } from './todos';
 
@@ -24,6 +24,8 @@ export interface TodoItemReorder {
 
 interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 	todo: Todo;
+	/** Today's local date (YYYY-MM-DD). A prop, so memo'd rows re-render when the day changes. */
+	today: string;
 	/** Vertical offset while a drag is in progress, in pixels. */
 	offset: number;
 	isDragging: boolean;
@@ -31,6 +33,7 @@ interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 
 export const TodoItem = memo(function TodoItem({
 	todo,
+	today,
 	remove,
 	handleStatus,
 	editTodo,
@@ -123,7 +126,7 @@ export const TodoItem = memo(function TodoItem({
 	}
 
 	const completed = status === COMPLETED;
-	const dueInfo = due ? describeDue(due) : null;
+	const dueInfo = due ? describeDue(due, dateFromISO(today)) : null;
 	const hasMeta = priority !== 'none' || dueInfo !== null;
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,

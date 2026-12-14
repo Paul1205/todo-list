@@ -37,3 +37,14 @@ export function describeDue(iso: string, now = new Date()): { label: string; ton
 	if (days < 7) return { label: weekday.format(date), tone: 'soon' };
 	return { label: formatted, tone: 'later' };
 }
+
+/** The local Date at midnight for a YYYY-MM-DD string. */
+export function dateFromISO(iso: string): Date {
+	return fromISO(iso);
+}
+
+/** Milliseconds from `now` until the next local midnight. */
+export function msUntilMidnight(now = new Date()): number {
+	const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+	return next.getTime() - now.getTime();
+}
