@@ -1021,6 +1021,11 @@ kbd {
 	max-width: calc(100vw - 2rem);
 }
 
+.ToastRegion--top {
+	top: max(1.25rem, env(safe-area-inset-top));
+	bottom: auto;
+}
+
 .Toast {
 	display: flex;
 	align-items: center;
