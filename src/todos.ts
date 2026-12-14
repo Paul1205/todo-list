@@ -1,3 +1,5 @@
+import { nextDue } from './dates';
+
 export const STORAGE_KEY = 'todo-list.todos';
 
 export const ACTIVE = 'Active';
@@ -16,12 +18,80 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 	high: 'High',
 };
 
+export const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'] as const;
+
+export type Repeat = (typeof REPEATS)[number];
+
+export const REPEAT_LABELS: Record<Repeat, string> = {
+	none: "Doesn't repeat",
+	daily: 'Daily',
+	weekly: 'Weekly',
+	monthly: 'Monthly',
+	yearly: 'Yearly',
+};
+
+export function isRepeat(value: unknown): value is Repeat {
+	return REPEATS.includes(value as Repeat);
+}
+
 /** What a todo is made of when it is added or edited. */
 export interface TodoFields {
 	text: string;
 	priority: Priority;
 	/** Local calendar date as YYYY-MM-DD, or null for no due date. */
 	due: string | null;
+	/** Free-form details, '' for none. */
+	notes: string;
+	/** Normalised tags (see normalizeTag), without the leading #. */
+	tags: string[];
+	/** Checking off a repeating todo moves it to its next due date instead of completing it. */
+	repeat: Repeat;
+}
+
+export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, notes: '', tags: [], repeat: 'none' };
+
+export const MAX_TAGS = 10;
+const MAX_TAG_LENGTH = 30;
+export const MAX_NOTES_LENGTH = 10_000;
+
+/** A tag as stored: lower case, no leading #, letters, digits, - and _ only. '' if nothing is left. */
+export function normalizeTag(raw: string): string {
+	return raw
+		.trim()
+		.replace(/^#+/, '')
+		.toLocaleLowerCase()
+		.replace(/[^\p{L}\p{N}_-]/gu, '')
+		.slice(0, MAX_TAG_LENGTH);
+}
+
+/** Normalised, de-duplicated tags, at most MAX_TAGS. */
+export function cleanTags(raw: readonly string[]): string[] {
+	const tags: string[] = [];
+	for (const tag of raw.map(normalizeTag)) {
+		if (tag && !tags.includes(tag) && tags.length < MAX_TAGS) tags.push(tag);
+	}
+	return tags;
+}
+
+/** Tags typed into the tags field: separated by spaces or commas, with or without #. */
+export function parseTagInput(input: string): string[] {
+	return cleanTags(input.split(/[\s,]+/));
+}
+
+/**
+ * Pulls #tags out of a new todo's text: "Buy milk #errands" becomes "Buy milk" tagged errands.
+ * A text that is nothing but tags keeps its words, so a todo never ends up with no text.
+ */
+export function extractHashtags(input: string): { text: string; tags: string[] } {
+	const found: string[] = [];
+	const text = input
+		.replace(/(^|\s)#([\p{L}\p{N}_-]+)(?=\s|$)/gu, (_match, space: string, tag: string) => {
+			found.push(tag);
+			return space;
+		})
+		.replace(/\s+/g, ' ')
+		.trim();
+	return { text: text || input.trim(), tags: cleanTags(found) };
 }
 
 export interface Todo extends TodoFields {
@@ -39,25 +109,84 @@ export interface RemovedTodo {
 export type TodoAction =
 	| ({ type: 'add' } & TodoFields)
 	| { type: 'remove'; id: string }
-	| { type: 'toggle'; id: string }
+	/** `today` is the local date, needed to move a repeating todo to its next due date. */
+	| { type: 'toggle'; id: string; today: string }
 	| { type: 'setEditable'; id: string; isEditable: boolean }
 	| ({ type: 'save'; id: string } & TodoFields)
 	| { type: 'move'; id: string; targetId: string }
 	| { type: 'restore'; removed: RemovedTodo[] }
 	| { type: 'clearCompleted' }
-	| { type: 'sync'; todos: Todo[] };
+	| { type: 'sync'; todos: Todo[] }
+	/** Put back one todo as it was, e.g. to undo checking off a repeating todo. */
+	| { type: 'put'; todo: Todo }
+	/** Replace the whole list, e.g. on import or when undoing an import. */
+	| { type: 'replace'; todos: Todo[] };
 
 export const FILTERS = ['All', 'Active', 'Completed'] as const;
 
 export type Filter = (typeof FILTERS)[number];
 
-export function filterTodos(todos: Todo[], filter: Filter, query = ''): Todo[] {
+/** True when the search text appears in the todo's text, notes or tags ("#work" or "work"). */
+function matches(todo: Todo, needle: string): boolean {
+	if (!needle) return true;
+	if (todo.text.toLocaleLowerCase().includes(needle) || todo.notes.toLocaleLowerCase().includes(needle)) return true;
+	const tagNeedle = needle.replace(/^#/, '');
+	return tagNeedle !== '' && todo.tags.some((tag) => tag.includes(tagNeedle));
+}
+
+export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: string | null = null): Todo[] {
 	const needle = query.trim().toLocaleLowerCase();
 	return todos.filter(
 		(todo) =>
 			(filter === 'All' || todo.status === filter) &&
-			(!needle || todo.text.toLocaleLowerCase().includes(needle)),
+			(tag === null || todo.tags.includes(tag)) &&
+			matches(todo, needle),
 	);
+}
+
+/** Every tag in use, alphabetically. */
+export function allTags(todos: Todo[]): string[] {
+	return [...new Set(todos.flatMap((todo) => todo.tags))].sort((a, b) => a.localeCompare(b));
+}
+
+export const SORTS = ['manual', 'due', 'priority'] as const;
+
+export type Sort = (typeof SORTS)[number];
+
+export const SORT_LABELS: Record<Sort, string> = {
+	manual: 'My order',
+	due: 'Due date',
+	priority: 'Priority',
+};
+
+export function isSort(value: unknown): value is Sort {
+	return SORTS.includes(value as Sort);
+}
+
+const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2, none: 3 };
+
+/** Earliest first; no due date last. */
+function byDue(a: Todo, b: Todo): number {
+	if (a.due === b.due) return 0;
+	if (a.due === null) return 1;
+	if (b.due === null) return -1;
+	return a.due < b.due ? -1 : 1;
+}
+
+function byPriority(a: Todo, b: Todo): number {
+	return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
+}
+
+/**
+ * The todos in the chosen order. Sorting only changes the view: the saved order stays the user's
+ * own, so switching back to "My order" restores it. Ties keep that order (the sort is stable).
+ */
+export function sortTodos(todos: Todo[], sort: Sort): Todo[] {
+	if (sort === 'manual') return todos;
+	const compare = sort === 'due'
+		? (a: Todo, b: Todo) => byDue(a, b) || byPriority(a, b)
+		: (a: Todo, b: Todo) => byPriority(a, b) || byDue(a, b);
+	return [...todos].sort(compare);
 }
 
 /** The todos the given action would remove, with their positions, for Undo. */
@@ -74,27 +203,25 @@ export function removedBy(todos: Todo[], action: { type: 'remove'; id: string } 
 export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 	switch (action.type) {
 		case 'add':
-			return [
-				...todos,
-				{ id: crypto.randomUUID(), text: action.text, priority: action.priority, due: action.due, status: ACTIVE, isEditable: false },
-			];
+			return [...todos, { id: crypto.randomUUID(), ...fieldsOf(action), status: ACTIVE, isEditable: false }];
 		case 'remove':
 			return todos.filter((todo) => todo.id !== action.id);
 		case 'toggle':
-			return todos.map((todo) =>
-				todo.id === action.id
-					? { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE }
-					: todo,
-			);
+			return todos.map((todo) => {
+				if (todo.id !== action.id) return todo;
+				// A repeating todo is never completed: checking it off moves it to its next date.
+				if (todo.status === ACTIVE && todo.repeat !== 'none') {
+					return { ...todo, due: nextDue(todo.due, todo.repeat, action.today) };
+				}
+				return { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE };
+			});
 		case 'setEditable':
 			return todos.map((todo) =>
 				todo.id === action.id ? { ...todo, isEditable: action.isEditable } : todo,
 			);
 		case 'save':
 			return todos.map((todo) =>
-				todo.id === action.id
-					? { ...todo, text: action.text, priority: action.priority, due: action.due, isEditable: false }
-					: todo,
+				todo.id === action.id ? { ...todo, ...fieldsOf(action), isEditable: false } : todo,
 			);
 		case 'move': {
 			// Take the todo out and put it where the target is: before the target when moving up,
@@ -124,7 +251,22 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 		}
 		case 'clearCompleted':
 			return todos.filter((todo) => todo.status !== COMPLETED);
+		case 'put':
+			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
+		case 'replace':
+			return action.todos.map((todo) => ({ ...todo, isEditable: false }));
 	}
+}
+
+function fieldsOf(fields: TodoFields): TodoFields {
+	return {
+		text: fields.text,
+		priority: fields.priority,
+		due: fields.due,
+		notes: fields.notes,
+		tags: cleanTags(fields.tags),
+		repeat: fields.repeat,
+	};
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,8 +275,8 @@ export function isPriority(value: unknown): value is Priority {
 	return PRIORITIES.includes(value as Priority);
 }
 
-/** A saved todo, or null if it is malformed. Todos saved before priorities and due dates existed get the defaults. */
-function toTodo(value: unknown): Todo | null {
+/** A saved todo, or null if it is malformed. Fields added after a todo was saved get their defaults. */
+export function toTodo(value: unknown): Todo | null {
 	if (typeof value !== 'object' || value === null) return null;
 	const todo = value as Record<string, unknown>;
 	if (typeof todo.id !== 'string' || typeof todo.text !== 'string') return null;
@@ -145,20 +287,51 @@ function toTodo(value: unknown): Todo | null {
 		status: todo.status,
 		priority: isPriority(todo.priority) ? todo.priority : 'none',
 		due: typeof todo.due === 'string' && DATE.test(todo.due) ? todo.due : null,
+		notes: typeof todo.notes === 'string' ? todo.notes.slice(0, MAX_NOTES_LENGTH) : '',
+		tags: Array.isArray(todo.tags) ? cleanTags(todo.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
+		repeat: isRepeat(todo.repeat) ? todo.repeat : 'none',
 		// Never restore a todo stuck in edit mode.
 		isEditable: false,
 	};
 }
 
+/** Valid todos from a parsed array, dropping malformed entries and repeated ids. */
+export function toTodos(values: unknown[]): Todo[] {
+	const seen = new Set<string>();
+	const todos: Todo[] = [];
+	for (const todo of values.map(toTodo)) {
+		if (todo && !seen.has(todo.id)) {
+			seen.add(todo.id);
+			todos.push(todo);
+		}
+	}
+	return todos;
+}
+
 export function parseTodos(raw: string | null): Todo[] {
 	try {
 		const parsed: unknown = JSON.parse(raw ?? '[]');
-		if (!Array.isArray(parsed)) return [];
-		// Drop malformed entries.
-		return parsed.map(toTodo).filter((todo) => todo !== null);
+		return Array.isArray(parsed) ? toTodos(parsed) : [];
 	} catch {
 		return [];
 	}
+}
+
+/**
+ * A todo as saved: edit mode is per-tab UI state, so it is left out, and so are fields at their
+ * defaults, so lists that do not use a feature save exactly as they did before it existed.
+ */
+export function toSaved({ id, text, status, priority, due, notes, tags, repeat }: Todo): Record<string, unknown> {
+	return {
+		id,
+		text,
+		status,
+		...(priority === 'none' ? {} : { priority }),
+		...(due === null ? {} : { due }),
+		...(notes === '' ? {} : { notes }),
+		...(tags.length === 0 ? {} : { tags }),
+		...(repeat === 'none' ? {} : { repeat }),
+	};
 }
 
 export function loadTodos(): Todo[] {
@@ -171,18 +344,10 @@ export function loadTodos(): Todo[] {
 
 export function saveTodos(todos: Todo[]): void {
 	try {
-		// Edit mode is per-tab UI state, so it is not saved. Leaving it out also means a tab that
-		// re-saves data it just received from another tab writes the identical string, which
-		// fires no further storage event and so cannot start a ping-pong between tabs.
-		// Default priority and due date are left out, so lists without them save exactly as before.
-		const saved = todos.map(({ id, text, status, priority, due }) => ({
-			id,
-			text,
-			status,
-			...(priority === 'none' ? {} : { priority }),
-			...(due === null ? {} : { due }),
-		}));
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+		// Leaving out edit mode also means a tab that re-saves data it just received from another
+		// tab writes the identical string, which fires no further storage event and so cannot
+		// start a ping-pong between tabs.
+		localStorage.setItem(STORAGE_KEY, JSON.stringify(todos.map(toSaved)));
 	} catch {
 		// Storage full or unavailable (e.g. private mode): keep working in memory.
 	}

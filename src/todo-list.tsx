@@ -6,6 +6,8 @@ interface TodoListProps extends TodoItemHandlers {
 	todos: Todo[];
 	/** Today's local date (YYYY-MM-DD). */
 	today: string;
+	/** False while the list is sorted: dragging would not match the saved order. */
+	canReorder: boolean;
 	/** Shown when `todos` is empty, e.g. because the filter hides every todo. */
 	emptyMessage: string | null;
 	/** Move a todo to where `targetId` is now. */
@@ -45,7 +47,7 @@ function offsetFor(drag: Drag | null, index: number): number {
 	return 0;
 }
 
-export const TodoList = memo(function TodoList({ todos, today, emptyMessage, remove, handleStatus, editTodo, handleSave, focusNewTodo, move, announce }: TodoListProps) {
+export const TodoList = memo(function TodoList({ todos, today, canReorder, emptyMessage, remove, handleStatus, editTodo, handleSave, focusNewTodo, move, announce }: TodoListProps) {
 	const listRef = useRef<HTMLUListElement>(null);
 	// The drag lives in a ref, read by the pointer handlers, and is mirrored to state for rendering.
 	const dragRef = useRef<Drag | null>(null);
@@ -134,6 +136,7 @@ export const TodoList = memo(function TodoList({ todos, today, emptyMessage, rem
 						key={todo.id}
 						todo={todo}
 						today={today}
+						canReorder={canReorder}
 						remove={remove}
 						handleStatus={handleStatus}
 						editTodo={editTodo}

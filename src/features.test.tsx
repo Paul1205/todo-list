@@ -4,7 +4,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { App } from './App';
 import { UNDO_TIMEOUT_MS } from './board';
 import { describeDue, todayISO } from './dates';
-import { STORAGE_KEY, todosReducer, type Todo } from './todos';
+import { EMPTY_FIELDS, STORAGE_KEY, todosReducer, type Todo } from './todos';
 
 beforeEach(() => {
 	localStorage.clear();
@@ -297,7 +297,7 @@ describe('reordering', () => {
 	});
 
 	it('reducer: move puts the todo where the target was', () => {
-		const list = ['a', 'b', 'c', 'd'].map((id): Todo => ({ id, text: id, status: 'Active', priority: 'none', due: null, isEditable: false }));
+		const list = ['a', 'b', 'c', 'd'].map((id): Todo => ({ id, text: id, status: 'Active', ...EMPTY_FIELDS, isEditable: false }));
 		const ids = (todos: Todo[]) => todos.map((todo) => todo.id).join('');
 		expect(ids(todosReducer(list, { type: 'move', id: 'a', targetId: 'c' }))).toBe('bcad');
 		expect(ids(todosReducer(list, { type: 'move', id: 'd', targetId: 'b' }))).toBe('adbc');
