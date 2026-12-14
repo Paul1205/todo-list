@@ -1,7 +1,7 @@
-import { memo, useState, type Ref, type SubmitEvent } from 'react';
+import { memo, useId, useState, type Ref, type SubmitEvent } from 'react';
 import { Icon } from './icons';
 import { TodoFieldsInputs } from './todo-fields';
-import type { Priority, TodoFields } from './todos';
+import { EMPTY_FIELDS, extractHashtags, type Priority, type Repeat, type TodoFields } from './todos';
 
 interface TodoFormProps {
 	addTodo: (fields: TodoFields) => void;
@@ -12,15 +12,19 @@ export const TodoForm = memo(function TodoForm({ addTodo, inputRef }: TodoFormPr
 	const [value, setValue] = useState('');
 	const [priority, setPriority] = useState<Priority>('none');
 	const [due, setDue] = useState<string | null>(null);
+	const [repeat, setRepeat] = useState<Repeat>('none');
+	const hintId = useId();
 
 	const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
 		event.preventDefault();
-		const text = value.trim();
-		if (!text) return;
-		addTodo({ text, priority, due });
+		if (!value.trim()) return;
+		// "Buy milk #errands" adds "Buy milk", tagged errands.
+		const { text, tags } = extractHashtags(value);
+		addTodo({ ...EMPTY_FIELDS, text, tags, priority, due, repeat });
 		setValue('');
 		setPriority('none');
 		setDue(null);
+		setRepeat('none');
 	};
 
 	return (
@@ -33,6 +37,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, inputRef }: TodoFormPr
 					onChange={(event) => { setValue(event.target.value); }}
 					placeholder="Add a task…"
 					aria-label="New todo"
+					aria-describedby={hintId}
 					autoComplete="off"
 					enterKeyHint="done"
 				/>
@@ -41,7 +46,8 @@ export const TodoForm = memo(function TodoForm({ addTodo, inputRef }: TodoFormPr
 				</button>
 			</div>
 			<div className="TodoForm-fields">
-				<TodoFieldsInputs priority={priority} setPriority={setPriority} due={due} setDue={setDue} />
+				<TodoFieldsInputs priority={priority} setPriority={setPriority} due={due} setDue={setDue} repeat={repeat} setRepeat={setRepeat} />
+				<span className="TodoForm-hint" id={hintId}>Add tags with #, like #work</span>
 			</div>
 		</form>
 	);

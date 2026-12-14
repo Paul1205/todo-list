@@ -1,15 +1,17 @@
 import { Icon } from './icons';
-import { PRIORITIES, PRIORITY_LABELS, isPriority, type Priority } from './todos';
+import { PRIORITIES, PRIORITY_LABELS, REPEATS, REPEAT_LABELS, isPriority, isRepeat, type Priority, type Repeat } from './todos';
 
 interface TodoFieldsProps {
 	priority: Priority;
 	setPriority: (priority: Priority) => void;
 	due: string | null;
 	setDue: (due: string | null) => void;
+	repeat: Repeat;
+	setRepeat: (repeat: Repeat) => void;
 }
 
-/** The priority and due-date pickers shared by the new-todo form and the edit form. */
-export function TodoFieldsInputs({ priority, setPriority, due, setDue }: TodoFieldsProps) {
+/** The priority, due-date and repeat pickers shared by the new-todo form and the edit form. */
+export function TodoFieldsInputs({ priority, setPriority, due, setDue, repeat, setRepeat }: TodoFieldsProps) {
 	return (
 		<>
 			<label className={`Field Field--priority-${priority}`}>
@@ -42,6 +44,18 @@ export function TodoFieldsInputs({ priority, setPriority, due, setDue }: TodoFie
 						}
 					}}
 				/>
+			</label>
+			<label className={`Field Field--repeat${repeat === 'none' ? '' : ' hasValue'}`}>
+				<Icon name="repeat" width={15} height={15} />
+				<select
+					aria-label="Repeat"
+					value={repeat}
+					onChange={(event) => { if (isRepeat(event.target.value)) setRepeat(event.target.value); }}
+				>
+					{REPEATS.map((option) => (
+						<option key={option} value={option}>{REPEAT_LABELS[option]}</option>
+					))}
+				</select>
 			</label>
 		</>
 	);

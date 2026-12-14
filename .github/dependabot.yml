@@ -12,6 +12,12 @@ updates:
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # @types/node must match the oldest Node version in package.json "engines"
+      # (22), or the typecheck allows APIs that crash there. Raise it by hand
+      # when that floor moves.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /

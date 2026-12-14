@@ -1,8 +1,8 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { describeDue } from './dates';
+import { dateFromISO, describeDue } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
-import { COMPLETED, PRIORITY_LABELS, type Priority, type Todo, type TodoFields } from './todos';
+import { COMPLETED, MAX_NOTES_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Todo, type TodoFields } from './todos';
 
 export interface TodoItemHandlers {
 	remove: (id: string) => void;
@@ -24,6 +24,10 @@ export interface TodoItemReorder {
 
 interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 	todo: Todo;
+	/** Today's local date (YYYY-MM-DD). A prop, so memo'd rows re-render when the day changes. */
+	today: string;
+	/** False while the list is sorted, when the on-screen order is not the saved order. */
+	canReorder: boolean;
 	/** Vertical offset while a drag is in progress, in pixels. */
 	offset: number;
 	isDragging: boolean;
@@ -31,6 +35,8 @@ interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 
 export const TodoItem = memo(function TodoItem({
 	todo,
+	today,
+	canReorder,
 	remove,
 	handleStatus,
 	editTodo,
@@ -43,10 +49,14 @@ export const TodoItem = memo(function TodoItem({
 	offset,
 	isDragging,
 }: TodoItemProps) {
-	const { id, status, text, isEditable, priority, due } = todo;
+	const { id, status, text, isEditable, priority, due, notes, tags, repeat } = todo;
 	const [draft, setDraft] = useState(text);
 	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
 	const [draftDue, setDraftDue] = useState(due);
+	const [draftNotes, setDraftNotes] = useState(notes);
+	const [draftTags, setDraftTags] = useState(tags.join(' '));
+	const [draftRepeat, setDraftRepeat] = useState<Repeat>(repeat);
+	const notesId = useId();
 	const editButtonRef = useRef<HTMLButtonElement>(null);
 	const metaId = useId();
 	const checkboxId = useId();
@@ -66,6 +76,9 @@ export const TodoItem = memo(function TodoItem({
 		setDraft(text);
 		setDraftPriority(priority);
 		setDraftDue(due);
+		setDraftNotes(notes);
+		setDraftTags(tags.join(' '));
+		setDraftRepeat(repeat);
 		editTodo(id, true);
 	};
 
@@ -74,7 +87,14 @@ export const TodoItem = memo(function TodoItem({
 		const trimmed = draft.trim();
 		if (!trimmed) return;
 		restoreFocus.current = true;
-		handleSave(id, { text: trimmed, priority: draftPriority, due: draftDue });
+		handleSave(id, {
+			text: trimmed,
+			priority: draftPriority,
+			due: draftDue,
+			notes: draftNotes.trim(),
+			tags: parseTagInput(draftTags),
+			repeat: draftRepeat,
+		});
 	};
 
 	const cancel = () => {
@@ -97,6 +117,8 @@ export const TodoItem = memo(function TodoItem({
 
 	const style: CSSProperties | undefined = offset ? { transform: `translateY(${String(offset)}px)` } : undefined;
 
+	const cancelOnEscape = (event: KeyboardEvent<HTMLElement>) => { if (event.key === 'Escape') cancel(); };
+
 	if (isEditable) {
 		return (
 			<li className="TodoItem isEditing" data-id={id} style={style}>
@@ -105,13 +127,41 @@ export const TodoItem = memo(function TodoItem({
 						className="TodoEditInput"
 						value={draft}
 						onChange={(event) => { setDraft(event.target.value); }}
-						onKeyDown={(event) => { if (event.key === 'Escape') cancel(); }}
+						onKeyDown={cancelOnEscape}
 						aria-label="Edit todo"
 						autoComplete="off"
 						autoFocus
 					/>
+					<textarea
+						className="TodoEditNotes"
+						value={draftNotes}
+						onChange={(event) => { setDraftNotes(event.target.value); }}
+						onKeyDown={cancelOnEscape}
+						aria-label="Notes"
+						placeholder="Notes"
+						rows={2}
+						maxLength={MAX_NOTES_LENGTH}
+					/>
+					<label className="TodoEditTags">
+						<Icon name="tag" width={15} height={15} />
+						<input
+							value={draftTags}
+							onChange={(event) => { setDraftTags(event.target.value); }}
+							onKeyDown={cancelOnEscape}
+							aria-label="Tags"
+							placeholder="Tags, separated by spaces"
+							autoComplete="off"
+						/>
+					</label>
 					<div className="TodoEditFields">
-						<TodoFieldsInputs priority={draftPriority} setPriority={setDraftPriority} due={draftDue} setDue={setDraftDue} />
+						<TodoFieldsInputs
+							priority={draftPriority}
+							setPriority={setDraftPriority}
+							due={draftDue}
+							setDue={setDraftDue}
+							repeat={draftRepeat}
+							setRepeat={setDraftRepeat}
+						/>
 						<div className="TodoEditActions">
 							<button type="button" className="Button Button--ghost" onClick={cancel}>Cancel</button>
 							<button type="submit" className="Button Button--primary" disabled={!draft.trim()}>Save</button>
@@ -123,18 +173,21 @@ export const TodoItem = memo(function TodoItem({
 	}
 
 	const completed = status === COMPLETED;
-	const dueInfo = due ? describeDue(due) : null;
-	const hasMeta = priority !== 'none' || dueInfo !== null;
+	const dueInfo = due ? describeDue(due, dateFromISO(today)) : null;
+	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0;
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,
 		dueInfo === null ? null : `${dueInfo.tone === 'overdue' && !completed ? 'Overdue, due' : 'Due'} ${dueInfo.label}`,
+		repeat === 'none' ? null : `Repeats ${REPEAT_LABELS[repeat].toLowerCase()}`,
+		tags.length === 0 ? null : `Tagged ${tags.join(', ')}`,
 	]
 		.filter(Boolean)
 		.join(', ');
+	const describedBy = [hasMeta ? metaId : null, notes ? notesId : null].filter(Boolean).join(' ') || undefined;
 
 	// Alt+Up/Down moves the row from anywhere inside it; on the drag handle plain arrows work too.
 	const onRowKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
-		if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+		if (!canReorder || !event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
 		event.preventDefault();
 		moveBy(id, event.key === 'ArrowUp' ? -1 : 1);
 	};
@@ -165,6 +218,7 @@ export const TodoItem = memo(function TodoItem({
 			style={style}
 			onKeyDown={onRowKeyDown}
 		>
+			{canReorder && (
 			<button
 				type="button"
 				className="DragHandle"
@@ -179,6 +233,7 @@ export const TodoItem = memo(function TodoItem({
 			>
 				<Icon name="grip" width={16} height={16} />
 			</button>
+			)}
 			{/* The chips sit outside the label, so the checkbox is named by the text alone and
 			    described by the chips. */}
 			<div className="TodoContent">
@@ -188,10 +243,11 @@ export const TodoItem = memo(function TodoItem({
 					className="Checkbox"
 					checked={completed}
 					onChange={() => { handleStatus(id); }}
-					aria-describedby={hasMeta ? metaId : undefined}
+					aria-describedby={describedBy}
 				/>
 				<div className="TodoBody">
 					<label htmlFor={checkboxId} className="TodoText">{text}</label>
+					{notes && <p className="TodoNotes" id={notesId}>{notes}</p>}
 					{hasMeta && (
 						<>
 							{/* Screen readers get one plain sentence; the chips are visual only. */}
@@ -209,6 +265,15 @@ export const TodoItem = memo(function TodoItem({
 										{dueInfo.label}
 									</span>
 								)}
+								{repeat !== 'none' && (
+									<span className="Chip Chip--repeat">
+										<Icon name="repeat" width={12} height={12} />
+										{REPEAT_LABELS[repeat]}
+									</span>
+								)}
+								{tags.map((tag) => (
+									<span key={tag} className="Chip Chip--tag">#{tag}</span>
+								))}
 							</span>
 						</>
 					)}

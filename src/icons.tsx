@@ -54,6 +54,30 @@ const PATHS = {
 	),
 	x: <path d="M6 6l12 12M18 6 6 18" />,
 	sparkle: <path d="M12 3c.6 4.5 2.5 6.4 7 7-4.5.6-6.4 2.5-7 7-.6-4.5-2.5-6.4-7-7 4.5-.6 6.4-2.5 7-7Z" />,
+	repeat: (
+		<>
+			<path d="M17 3l3 3-3 3" />
+			<path d="M4 12v-1a5 5 0 0 1 5-5h11" />
+			<path d="M7 21l-3-3 3-3" />
+			<path d="M20 12v1a5 5 0 0 1-5 5H4" />
+		</>
+	),
+	tag: (
+		<>
+			<path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l7.9 7.9a1.4 1.4 0 0 1 0 2l-6.1 6.1a1.4 1.4 0 0 1-2 0Z" />
+			<circle cx="8.2" cy="8.2" r="1.3" fill="currentColor" stroke="none" />
+		</>
+	),
+	sort: <path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" />,
+	download: <path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" />,
+	upload: <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 20h14" />,
+	bell: (
+		<>
+			<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z" />
+			<path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+		</>
+	),
+	note: <path d="M5 6h14M5 11h14M5 16h9" />,
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

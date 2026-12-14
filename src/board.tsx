@@ -6,42 +6,58 @@ import { TodoFilters } from './todo-filters';
 import { TodoSearch } from './todo-search';
 import { UndoToast } from './undo-toast';
 import { Icon } from './icons';
+import { useToday } from './use-today';
+import { isLetter, isTyping } from './keys';
+import { TodoViewOptions } from './todo-view-options';
+import { describeDue, dateFromISO } from './dates';
 import {
 	ACTIVE,
 	STORAGE_KEY,
+	allTags,
 	filterTodos,
 	loadTodos,
 	parseTodos,
 	removedBy,
 	saveTodos,
+	sortTodos,
 	todosReducer,
 	type Filter,
-	type RemovedTodo,
+	type Todo,
+	type TodoAction,
 	type TodoFields,
 } from './todos';
+import { useSort } from './use-sort';
+import { BackupPanel } from './backup-panel';
+import { useReminders } from './reminders';
+import { usePersistentStorage } from './use-persistent-storage';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
 interface Undo {
+	/** Shown in the toast. */
 	message: string;
-	removed: RemovedTodo[];
-}
-
-/** True when a key press is going into a text field, where shortcuts must not fire. */
-function isTyping(target: EventTarget | null): boolean {
-	return (
-		target instanceof HTMLElement &&
-		(target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)
-	);
+	/** Dispatched to undo. */
+	action: TodoAction;
+	/** Announced once undone. */
+	undone: string;
+	/** The row to focus once undone, if any. */
+	focusId: string | null;
 }
 
 export const Board = memo(function Board() {
 	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
+	const today = useToday();
+	const todayRef = useRef(today);
+	useLayoutEffect(() => {
+		todayRef.current = today;
+	}, [today]);
 	const newTodoRef = useRef<HTMLInputElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	// The view filter and search are UI state only: they are not saved, so a reload shows everything.
 	const [filter, setFilter] = useState<Filter>('All');
 	const [query, setQuery] = useState('');
+	const [tag, setTag] = useState<string | null>(null);
+	const [sort, setSort] = useSort();
 	const [undo, setUndo] = useState<Undo | null>(null);
 	const [announcement, setAnnouncement] = useState('');
 	// The current list, for callbacks that must stay stable for memo'd rows.
@@ -85,10 +101,10 @@ export const Board = memo(function Board() {
 		const current = undoRef.current;
 		if (!current) return;
 		undoRef.current = null;
-		dispatch({ type: 'restore', removed: current.removed });
-		focusAfterUndo.current = current.removed[0]?.todo.id ?? null;
+		dispatch(current.action);
+		focusAfterUndo.current = current.focusId;
 		setUndo(null);
-		setAnnouncement(current.removed.length === 1 ? 'Todo restored.' : `${String(current.removed.length)} todos restored.`);
+		setAnnouncement(current.undone);
 	}, []);
 
 	useLayoutEffect(() => {
@@ -105,13 +121,13 @@ export const Board = memo(function Board() {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || isTyping(event.target)) return;
 			const mod = event.ctrlKey || event.metaKey;
-			if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'z') {
+			if (mod && !event.shiftKey && !event.altKey && isLetter(event, 'z')) {
 				event.preventDefault();
 				undoRemove();
 				return;
 			}
 			if (mod || event.altKey) return;
-			if (event.key === 'n' || event.key === 'N') {
+			if (isLetter(event, 'n')) {
 				event.preventDefault();
 				newTodoRef.current?.focus();
 			} else if (event.key === '/') {
@@ -129,9 +145,22 @@ export const Board = memo(function Board() {
 		const removed = removedBy(todosRef.current, { type: 'remove', id });
 		const text = removed[0]?.todo.text;
 		dispatch({ type: 'remove', id });
-		if (text !== undefined) setUndo({ message: `Deleted "${text}"`, removed });
+		if (text !== undefined) {
+			setUndo({ message: `Deleted "${text}"`, action: { type: 'restore', removed }, undone: 'Todo restored.', focusId: id });
+		}
 	}, []);
-	const toggle = useCallback((id: string) => { dispatch({ type: 'toggle', id }); }, []);
+	const toggle = useCallback((id: string) => {
+		const before = todosRef.current.find((todo) => todo.id === id);
+		const day = todayRef.current;
+		dispatch({ type: 'toggle', id, today: day });
+		// Checking off a repeating todo moves it to its next date rather than completing it: say
+		// where it went, and offer to take it back.
+		if (before?.status === ACTIVE && before.repeat !== 'none') {
+			const next = todosReducer([before], { type: 'toggle', id, today: day })[0]?.due;
+			const when = next ? describeDue(next, dateFromISO(day)).label : '';
+			setUndo({ message: `"${before.text}" next due ${when}`, action: { type: 'put', todo: before }, undone: 'Todo moved back.', focusId: id });
+		}
+	}, []);
 	const editTodo = useCallback((id: string, isEditable: boolean) => { dispatch({ type: 'setEditable', id, isEditable }); }, []);
 	const handleSave = useCallback((id: string, fields: TodoFields) => { dispatch({ type: 'save', id, ...fields }); }, []);
 	const move = useCallback((id: string, targetId: string) => { dispatch({ type: 'move', id, targetId }); }, []);
@@ -139,23 +168,46 @@ export const Board = memo(function Board() {
 		const removed = removedBy(todosRef.current, { type: 'clearCompleted' });
 		dispatch({ type: 'clearCompleted' });
 		if (removed.length > 0) {
-			setUndo({ message: `Cleared ${String(removed.length)} completed ${removed.length === 1 ? 'todo' : 'todos'}`, removed });
+			setUndo({
+				message: `Cleared ${String(removed.length)} completed ${removed.length === 1 ? 'todo' : 'todos'}`,
+				action: { type: 'restore', removed },
+				undone: removed.length === 1 ? 'Todo restored.' : `${String(removed.length)} todos restored.`,
+				focusId: removed[0]?.todo.id ?? null,
+			});
 		}
+	}, []);
+	const importTodos = useCallback((imported: Todo[], skipped: number) => {
+		const previous = todosRef.current;
+		dispatch({ type: 'replace', todos: imported });
+		const count = `${String(imported.length)} ${imported.length === 1 ? 'todo' : 'todos'}`;
+		setUndo({
+			message: `Imported ${count}${skipped > 0 ? ` (${String(skipped)} unreadable skipped)` : ''}`,
+			action: { type: 'replace', todos: previous },
+			undone: 'Import undone.',
+			focusId: null,
+		});
 	}, []);
 	const focusNewTodo = useCallback(() => { newTodoRef.current?.focus(); }, []);
 	const dismissUndo = useCallback(() => { setUndo(null); }, []);
 
+	const reminders = useReminders(todos, today);
+	const storage = usePersistentStorage(todos.length > 0);
+
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;
 	const percentDone = todos.length === 0 ? 0 : Math.round((completedTodos / todos.length) * 100);
+	const tags = allTags(todos);
+	// A tag filter whose last todo was retagged or deleted shows everything again.
+	const activeTag = tag !== null && tags.includes(tag) ? tag : null;
 	const trimmedQuery = query.trim();
+	const tagged = activeTag ? ` tagged #${activeTag}` : '';
 	const emptyMessage = trimmedQuery
-		? `No ${filter === 'All' ? '' : `${filter.toLowerCase()} `}todos match "${trimmedQuery}".`
-		: `No ${filter.toLowerCase()} todos.`;
+		? `No ${filter === 'All' ? '' : `${filter.toLowerCase()} `}todos${tagged} match "${trimmedQuery}".`
+		: `No ${filter.toLowerCase()} todos${tagged}.`;
 
 	return (
 		<div className="Board">
-			<Title />
+			<Title today={today} />
 
 			<div className="Progress">
 				<div
@@ -180,6 +232,7 @@ export const Board = memo(function Board() {
 				<TodoFilters filter={filter} setFilter={setFilter} />
 				<TodoSearch query={query} setQuery={setQuery} inputRef={searchRef} />
 			</div>
+			<TodoViewOptions sort={sort} setSort={setSort} tags={tags} tag={activeTag} setTag={setTag} />
 
 			<section className="Card ListCard" aria-label="Todos">
 				{todos.length === 0 ? (
@@ -190,7 +243,9 @@ export const Board = memo(function Board() {
 					</div>
 				) : (
 					<TodoList
-						todos={filterTodos(todos, filter, query)}
+						todos={sortTodos(filterTodos(todos, filter, query, activeTag), sort)}
+						today={today}
+						canReorder={sort === 'manual'}
 						emptyMessage={emptyMessage}
 						remove={remove}
 						handleStatus={toggle}
@@ -213,11 +268,20 @@ export const Board = memo(function Board() {
 				</footer>
 			</section>
 
+			<BackupPanel
+				todos={todos}
+				today={today}
+				onImport={importTodos}
+				announce={setAnnouncement}
+				storage={storage}
+				reminders={reminders}
+			/>
+
 			<p className="Shortcuts">
 				<span><kbd>N</kbd> new task</span>
 				<span><kbd>/</kbd> search</span>
-				<span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> reorder</span>
-				<span><kbd>Ctrl</kbd> <kbd>Z</kbd> undo delete</span>
+				{sort === 'manual' && <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> reorder</span>}
+				<span><kbd>Ctrl</kbd> <kbd>Z</kbd> undo</span>
 			</p>
 
 			<UndoToast undo={undo} onUndo={undoRemove} onDismiss={dismissUndo} />

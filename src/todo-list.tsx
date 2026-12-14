@@ -4,6 +4,10 @@ import type { Todo } from './todos';
 
 interface TodoListProps extends TodoItemHandlers {
 	todos: Todo[];
+	/** Today's local date (YYYY-MM-DD). */
+	today: string;
+	/** False while the list is sorted: dragging would not match the saved order. */
+	canReorder: boolean;
 	/** Shown when `todos` is empty, e.g. because the filter hides every todo. */
 	emptyMessage: string | null;
 	/** Move a todo to where `targetId` is now. */
@@ -20,7 +24,11 @@ interface Drag {
 	/** Row midpoints and heights, measured when the drag started. */
 	mids: number[];
 	height: number;
+	/** The visible ids when the drag started: `from`, `to` and `mids` index into this order. */
+	ids: string;
 }
+
+const idsOf = (todos: Todo[]) => todos.map((todo) => todo.id).join('\n');
 
 /** Where a row dragged from `from`, whose centre is now at `centre`, would land. */
 function dropIndex(mids: number[], from: number, centre: number): number {
@@ -39,7 +47,7 @@ function offsetFor(drag: Drag | null, index: number): number {
 	return 0;
 }
 
-export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, handleStatus, editTodo, handleSave, focusNewTodo, move, announce }: TodoListProps) {
+export const TodoList = memo(function TodoList({ todos, today, canReorder, emptyMessage, remove, handleStatus, editTodo, handleSave, focusNewTodo, move, announce }: TodoListProps) {
 	const listRef = useRef<HTMLUListElement>(null);
 	// The drag lives in a ref, read by the pointer handlers, and is mirrored to state for rendering.
 	const dragRef = useRef<Drag | null>(null);
@@ -61,6 +69,16 @@ export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, ha
 		refocus.current = null;
 		if (element.isConnected && document.activeElement !== element) element.focus();
 	}, [todos]);
+
+	// Another tab can change the list mid-drag. The drag's indices and measurements then point
+	// at the wrong rows, so cancel it rather than drop the todo next to the wrong neighbour.
+	useLayoutEffect(() => {
+		const current = dragRef.current;
+		if (current && current.ids !== idsOf(todos)) {
+			setDrag(null);
+			latest.current.announce('Reorder cancelled because the list changed.');
+		}
+	}, [todos, setDrag]);
 
 	const position = (id: string, list: Todo[]) => {
 		const index = list.findIndex((todo) => todo.id === id);
@@ -87,7 +105,7 @@ export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, ha
 		const from = latest.current.todos.findIndex((todo) => todo.id === id);
 		const rect = rects[from];
 		if (from === -1 || !rect) return;
-		setDrag({ id, from, to: from, startY: clientY, dy: 0, mids: rects.map((r) => r.top + r.height / 2), height: rect.height });
+		setDrag({ id, from, to: from, startY: clientY, dy: 0, mids: rects.map((r) => r.top + r.height / 2), height: rect.height, ids: idsOf(latest.current.todos) });
 	}, [setDrag]);
 
 	const dragMove = useCallback((clientY: number) => {
@@ -102,7 +120,7 @@ export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, ha
 		const current = dragRef.current;
 		const { todos: visible, move: moveTodo, announce: say } = latest.current;
 		setDrag(null);
-		if (!commit || !current || current.to === current.from) return;
+		if (!commit || !current || current.to === current.from || current.ids !== idsOf(visible)) return;
 		const target = visible[current.to];
 		const todo = visible[current.from];
 		if (!target || !todo) return;
@@ -117,6 +135,8 @@ export const TodoList = memo(function TodoList({ todos, emptyMessage, remove, ha
 					<TodoItem
 						key={todo.id}
 						todo={todo}
+						today={today}
+						canReorder={canReorder}
 						remove={remove}
 						handleStatus={handleStatus}
 						editTodo={editTodo}
