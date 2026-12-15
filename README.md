@@ -61,7 +61,8 @@ works as before, entirely in the browser, and leaves the Supabase library out of
 3. In **Authentication → URL Configuration**, set the Site URL to
    `https://paul1205.github.io/todo-list/` and add it under Redirect URLs (add
    `http://localhost:5173/` too for `npm run dev`).
-4. In **Authentication → Emails → Magic Link**, add `{{ .Token }}` to the template, for example
+4. In **Authentication → Emails**, add `{{ .Token }}` to both the **Confirm signup** template (the
+   email a new account gets) and the **Magic Link** template (every later sign-in), for example
    `<p>Or enter this code: {{ .Token }}</p>`. The installed app needs the code: links in the email
    open in the browser, not in the app.
 5. In **Project Settings → API Keys**, copy the project URL and the `anon` (or publishable) key.
