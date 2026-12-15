@@ -27,6 +27,8 @@ export interface CloudBackend {
 	verifyCode(email: string, code: string): Promise<void>;
 	/** Signs out on this device only. */
 	signOut(): Promise<void>;
+	/** Deletes the signed-in user's account and the list saved in it. */
+	deleteAccount(): Promise<void>;
 	load(userId: string): Promise<RemoteList>;
 	/** Saves if the server is still at `expectedRevision`. Returns the new revision, or null if it was not. */
 	save(expectedRevision: number, todos: Todo[]): Promise<number | null>;
@@ -148,6 +150,12 @@ export async function syncDevice(backend: CloudBackend, userId: string, fallback
 }
 
 /** After signing out: the device no longer holds anyone's list. */
+/** After the account is deleted: keep this device's list, as a list of its own, belonging to no account. */
+export function detachDevice(userId: string): void {
+	clearBase(userId);
+	saveOwner(null);
+}
+
 export function forgetDevice(userId: string): void {
 	saveTodos([]);
 	clearBase(userId);
@@ -281,6 +289,10 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 		},
 		async signOut() {
 			const { error } = await (await client).auth.signOut({ scope: 'local' });
+			fail(error);
+		},
+		async deleteAccount() {
+			const { error } = await (await client).rpc('delete_my_account');
 			fail(error);
 		},
 		async load(userId) {

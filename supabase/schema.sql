@@ -51,6 +51,11 @@ begin
 	if auth.uid() is null then
 		raise exception 'not signed in' using errcode = '42501';
 	end if;
+	-- A device still signed in to an account deleted elsewhere: say so, rather than fail on the
+	-- foreign key when it tries to create the list again.
+	if not exists (select from auth.users where id = auth.uid()) then
+		raise exception 'This account was deleted. Sign out on this device.' using errcode = '42501';
+	end if;
 	if expected_revision = 0 then
 		insert into public.todo_lists (user_id, todos, revision)
 		values (auth.uid(), new_todos, 1)
@@ -68,6 +73,26 @@ $$;
 
 revoke all on function public.save_todo_list(bigint, jsonb) from public, anon;
 grant execute on function public.save_todo_list(bigint, jsonb) to authenticated;
+
+-- Deletes the signed-in user's account, and with it their saved list (the row goes with its user).
+-- Runs with its owner's rights, as users cannot delete from auth.users themselves; it only ever
+-- deletes auth.uid(), the user making the request.
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	if auth.uid() is null then
+		raise exception 'not signed in' using errcode = '42501';
+	end if;
+	delete from auth.users where id = auth.uid();
+end;
+$$;
+
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
 
 -- Tell open apps when a list changes, so other devices update within a second or two.
 -- Realtime applies the read policy above, so each user only hears about their own list.

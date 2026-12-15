@@ -241,6 +241,36 @@ button:disabled {
 	color: var(--text);
 }
 
+.Button--danger {
+	border: 1px solid var(--danger);
+	background: var(--danger-soft);
+	color: var(--danger);
+}
+
+.Button--danger:hover:not(:disabled) {
+	background: var(--surface);
+}
+
+.SyncPanel-notice {
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--radius-small);
+	background: var(--surface-sunken);
+	color: var(--text);
+}
+
+.DangerZone {
+	display: grid;
+	gap: 0.5rem;
+	padding: 0.75rem;
+	border: 1px solid var(--danger);
+	border-radius: var(--radius-small);
+}
+
+.DangerZone-start {
+	justify-self: start;
+	color: var(--danger);
+}
+
 .IconButton--danger:hover {
 	background: var(--danger-soft);
 	color: var(--danger);

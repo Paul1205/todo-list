@@ -2,7 +2,7 @@
 -- are refused when another device saved first, signed-out visitors get nothing, and realtime is on.
 -- Each check raises an error (stopping the run) if it fails, and prints "ok: ..." if it passes.
 set client_min_messages = notice;
-insert into auth.users values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222');
+insert into auth.users values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222'), ('33333333-3333-3333-3333-333333333333');
 \set A '11111111-1111-1111-1111-111111111111'
 \set B '22222222-2222-2222-2222-222222222222'
 create function pg_temp.expect(ok boolean, what text) returns void language plpgsql as $$
@@ -47,3 +47,20 @@ select pg_temp.expect((select count(*) from pg_publication_tables where pubname=
 -- Deleting a user deletes their list
 delete from auth.users where id = :'B';
 select pg_temp.expect((select count(*) from public.todo_lists) = 1, 'list removed with its user');
+
+-- Deleting your own account
+set role anon;
+do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot delete an account'; end $$;
+set role authenticated; select set_config('request.jwt.claim.sub', '', false);
+do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: no user id, nothing deleted'; end $$;
+select set_config('request.jwt.claim.sub', :'A', false);
+select public.delete_my_account();
+reset role;
+select pg_temp.expect((select count(*) from auth.users where id = :'A') = 0, 'A deleted their own account');
+select pg_temp.expect((select count(*) from public.todo_lists where user_id = :'A') = 0, 'and their list with it');
+select pg_temp.expect((select count(*) from auth.users) >= 1, 'other users untouched');
+-- A device still holding A's session cannot bring the list back
+set role authenticated;
+do $$ begin perform public.save_todo_list(0, '[]'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: a deleted account cannot save'; end $$;
+reset role;

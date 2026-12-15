@@ -101,6 +101,11 @@ Good to know:
 - Signing in adds the device's todos to the account; where both have the same todo (say, from a
   restored backup), the account's version wins. A list left on the device by a different account
   is replaced, never uploaded. Signing out saves first, then removes the list from the device.
+- **Delete account** (in the Sync menu, after a confirmation) removes the account and the list
+  saved in it from Supabase. The device keeps its own copy and stops syncing; other signed-in
+  devices sign themselves out on their next sync, also keeping their copy. Projects set up before
+  this feature need `supabase/schema.sql` run again (it adds `delete_my_account` and makes saves
+  from a deleted account fail).
 - Tabs take turns to sync (Web Locks), and each sync writes the device's list and its record of
   what the server has together, so a tab or a crash cannot leave them out of step.
 - `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.
