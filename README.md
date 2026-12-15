@@ -65,8 +65,11 @@ works as before, entirely in the browser, and leaves the Supabase library out of
    email a new account gets) and the **Magic Link** template (every later sign-in), for example
    `<p>Or enter this code: {{ .Token }}</p>`. The installed app needs the code: links in the email
    open in the browser, not in the app.
-5. In **Project Settings → API Keys**, copy the project URL and the `anon` (or publishable) key.
-   Both are meant to be public; never use the `service_role` or secret key here.
+5. Copy the project URL, which looks like `https://<project-ref>.supabase.co` with nothing after
+   it (the `<project-ref>` is also in the dashboard's address bar), and from **Project Settings →
+   API Keys** the `anon` (or publishable) key. Both are meant to be public; never use the
+   `service_role` or secret key here. If you paste a longer address such as the `…/rest/v1/` API
+   URL, the app keeps only the `https://<project-ref>.supabase.co` part.
 6. In this repository, under **Settings → Secrets and variables → Actions → Variables**, add
    `SUPABASE_URL` and `SUPABASE_ANON_KEY`, then run **Actions → Deploy to GitHub Pages → Run
    workflow**. For local development, put the same values in `.env.local` as `VITE_SUPABASE_URL`

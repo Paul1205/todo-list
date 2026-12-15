@@ -188,10 +188,35 @@ export interface CloudConfig {
 }
 
 /** The Supabase settings baked in at build time, or null when sync is not set up. */
+/**
+ * The project address the client library expects: `https://<ref>.supabase.co` and nothing after
+ * it. The library adds `/auth/v1`, `/rest/v1` and so on itself, so a pasted address that already
+ * has a path (such as the `…/rest/v1/` API URL the dashboard shows) would make every request go
+ * to a path the server rejects. A dashboard link to the project is turned into its address too.
+ * Returns null for something that is not a web address.
+ */
+export function projectUrl(raw: string): string | null {
+	let url: URL;
+	try {
+		url = new URL(raw.trim());
+	} catch {
+		return null;
+	}
+	if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+	const ref = /^\/dashboard\/project\/([a-z0-9]+)/i.exec(url.pathname)?.[1];
+	if (url.hostname === 'supabase.com' && ref) return `https://${ref}.supabase.co`;
+	return url.origin;
+}
+
 export function cloudConfig(): CloudConfig | null {
-	const url = import.meta.env.VITE_SUPABASE_URL?.trim();
+	const raw = import.meta.env.VITE_SUPABASE_URL?.trim();
 	const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim();
-	if (!url || !key) return null;
+	if (!raw || !key) return null;
+	const url = projectUrl(raw);
+	if (!url) {
+		console.error('Sync is off: VITE_SUPABASE_URL is not a web address.');
+		return null;
+	}
 	return { url, key, redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href };
 }
 
