@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectNoViolations, openWith, sample } from './helpers';
+import { expectNoViolations, openMenu, openWith, sample } from './helpers';
 
 for (const colorScheme of ['light', 'dark'] as const) {
 	test.describe(`${colorScheme} theme`, () => {
@@ -15,12 +15,42 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectNoViolations(page);
 		});
 
-		test('editing a todo, and the backup section, have none', async ({ page }) => {
+		test('editing a todo has none', async ({ page }) => {
 			await openWith(page, sample);
 			await page.locator('.TodoItem', { hasText: 'Write quarterly report' }).hover();
 			await page.getByRole('button', { name: 'Edit "Write quarterly report"' }).click();
-			await page.getByText('Backup & reminders').click();
 			await expectNoViolations(page);
+		});
+
+		test('the menu with sync, backup and reminders has none', async ({ page }) => {
+			await openWith(page, sample);
+			await expectNoViolations(page, '.Header');
+			await openMenu(page);
+			await expectNoViolations(page, '[role="dialog"]');
+		});
+
+		test('the menu opens under its button, closes with Esc and returns focus', async ({ page }) => {
+			await openWith(page, sample);
+			const button = page.getByRole('button', { name: /^Sync and backup/ });
+			await openMenu(page);
+			const menu = page.getByRole('dialog', { name: 'Sync and backup' });
+			const [buttonBox, menuBox] = [await button.boundingBox(), await menu.boundingBox()];
+			const viewport = page.viewportSize();
+			expect(buttonBox && menuBox && viewport).toBeTruthy();
+			if (!buttonBox || !menuBox || !viewport) return;
+			expect(menuBox.y).toBeGreaterThan(buttonBox.y + buttonBox.height);
+			expect(menuBox.x).toBeGreaterThanOrEqual(0);
+			expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(viewport.width);
+			await expect(button).toHaveAttribute('aria-expanded', 'true');
+			await page.getByLabel('Email').focus();
+			await page.keyboard.press('Escape');
+			await expect(menu).toBeHidden();
+			await expect(button).toBeFocused();
+			await expect(button).toHaveAttribute('aria-expanded', 'false');
+			// A click outside closes it too.
+			await openMenu(page);
+			await page.getByRole('heading', { name: 'To-do list' }).click();
+			await expect(menu).toBeHidden();
 		});
 
 		test('the undo toast has none', async ({ page }) => {

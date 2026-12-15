@@ -35,11 +35,24 @@ export const sample = [
 	{ id: 'd', text: 'Plan weekend trip', status: 'Active', priority: 'low', due: isoDay(3) },
 ];
 
-/** Runs axe against WCAG 2.2 A and AA and fails on any violation, listing them. */
-export async function expectNoViolations(page: Page) {
-	// Colours fade when the theme changes; checking contrast mid-fade sees colours nobody reads.
+/** Opens the header menu with sync, backup and reminders. */
+export async function openMenu(page: Page) {
+	await page.getByRole('button', { name: /^(Sync and backup|Backup and reminders)/ }).click();
+	await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+/**
+ * Runs axe against WCAG 2.2 A and AA and fails on any violation, listing them. `within` limits
+ * the check to part of the page, such as an open menu that covers what is under it.
+ */
+export async function expectNoViolations(page: Page, within?: string) {
+	// Colours fade when the theme changes and toasts fade in, at any moment; checking contrast
+	// mid-fade sees colours nobody reads. With reduced motion the app's fades take no time.
+	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-	const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+	const builder = new AxeBuilder({ page });
+	if (within) builder.include(within);
+	const { violations } = await builder.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	const summary = violations.map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`);
 	expect(summary).toEqual([]);
 }

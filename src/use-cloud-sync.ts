@@ -250,3 +250,16 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		syncNow,
 	};
 }
+
+/** What the menu button says about sync, for its name and status dot. */
+export function syncSummary(cloud: Pick<CloudSync, 'user' | 'status'>): { label: string; dot?: SyncStatus } {
+	if (!cloud.user) return { label: 'Sync and backup' };
+	const words: Record<SyncStatus, string> = {
+		idle: 'signed in',
+		syncing: 'saving',
+		synced: 'all changes saved',
+		offline: 'offline',
+		error: 'sync failed',
+	};
+	return { label: `Sync and backup, ${words[cloud.status]}`, dot: cloud.status };
+}

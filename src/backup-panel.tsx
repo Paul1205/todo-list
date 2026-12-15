@@ -41,10 +41,9 @@ function reminderHint(permission: ReminderPermission): string {
 export const BackupPanel = memo(function BackupPanel({ todos, today, onImport, announce, storage, reminders }: BackupPanelProps) {
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [error, setError] = useState<string | null>(null);
-	// The body only exists while the section is open, as browsers hide a closed <details>'s content.
-	const [open, setOpen] = useState(false);
 	const errorId = useId();
 	const reminderHintId = useId();
+	const headingId = useId();
 
 	const exportTodos = () => {
 		downloadFile(backupFileName(today), makeBackup(todos));
@@ -77,13 +76,12 @@ export const BackupPanel = memo(function BackupPanel({ todos, today, onImport, a
 	};
 
 	return (
-		<details className="Card BackupPanel" onToggle={(event) => { setOpen(event.currentTarget.open); }}>
-			<summary>
-				<span>Backup &amp; reminders</span>
-				<Icon name="download" width={15} height={15} />
-			</summary>
-			{open && (
-			<div className="BackupPanel-body">
+		<section className="MenuSection" aria-labelledby={headingId}>
+			<h2 className="MenuSection-heading" id={headingId}>
+				<Icon name="download" width={16} height={16} />
+				Backup &amp; reminders
+			</h2>
+			<div className="MenuSection-body">
 				<p className="BackupPanel-text">{STORAGE_TEXT[storage]}</p>
 				<div className="BackupPanel-actions">
 					<button type="button" className="Button Button--ghost Button--small" onClick={exportTodos} disabled={todos.length === 0}>
@@ -125,7 +123,6 @@ export const BackupPanel = memo(function BackupPanel({ todos, today, onImport, a
 				</label>
 				<p className="BackupPanel-hint" id={reminderHintId}>{reminderHint(reminders.permission)}</p>
 			</div>
-			)}
-		</details>
+		</section>
 	);
 });

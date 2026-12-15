@@ -31,7 +31,7 @@ function editForm(): HTMLElement {
 	return form;
 }
 async function openPanel(user: UserEvent) {
-	await user.click(screen.getByText('Backup & reminders'));
+	await user.click(screen.getByRole('button', { name: /^(Backup and reminders|Sync and backup)/ }));
 }
 
 describe('tags and notes', () => {

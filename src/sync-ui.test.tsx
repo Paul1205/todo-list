@@ -20,7 +20,7 @@ function rows(): string[] {
 }
 
 async function openSync(user: UserEvent) {
-	await user.click(await screen.findByText(/^Sync/));
+	await user.click(await screen.findByRole('button', { name: /^Sync and backup/ }));
 }
 
 async function addTodo(user: UserEvent, text: string) {
@@ -40,7 +40,9 @@ afterEach(() => {
 describe('sync', () => {
 	it('is not offered when no Supabase project is set up', () => {
 		render(<Board />);
-		expect(screen.queryByText(/^Sync/)).not.toBeInTheDocument();
+		expect(screen.queryByRole('button', { name: /^Sync/ })).not.toBeInTheDocument();
+		expect(screen.getByRole('button', { name: 'Backup and reminders' })).toBeInTheDocument();
+		expect(screen.queryByRole('heading', { name: /^Sync/ })).not.toBeInTheDocument();
 	});
 
 	it('signs in with the emailed code and merges this device’s todos into the account', async () => {
@@ -144,6 +146,44 @@ describe('sync', () => {
 		await user.click(screen.getByRole('button', { name: 'Sync now' }));
 		await waitFor(() => { expect(server.texts()).toEqual(['Written while broken']); }, WAIT);
 		expect(screen.getByText('All changes saved', { exact: false })).toBeInTheDocument();
+	});
+
+	it('shows the sync state on the menu button, and the menu closes with Esc', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		render(<Board cloud={fakeBackend(server)} />);
+		const button = await screen.findByRole('button', { name: /^Sync and backup/ });
+		const dot = () => button.querySelector('.AppMenu-dot')?.getAttribute('data-status');
+		await waitFor(() => { expect(button).toHaveAccessibleName('Sync and backup, all changes saved'); }, WAIT);
+		expect(dot()).toBe('synced');
+
+		server.failure = 'Failed to fetch';
+		await addTodo(user, 'Written while broken');
+		await waitFor(() => { expect(button).toHaveAccessibleName('Sync and backup, sync failed'); }, WAIT);
+		expect(dot()).toBe('error');
+
+		expect(button).toHaveAttribute('aria-expanded', 'false');
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		await user.click(button);
+		expect(button).toHaveAttribute('aria-expanded', 'true');
+		expect(screen.getByRole('dialog', { name: 'Sync and backup' })).toBeInTheDocument();
+		await user.click(screen.getByRole('button', { name: 'Sync now' }));
+		await user.keyboard('{Escape}');
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		expect(button).toHaveFocus();
+	});
+
+	it('keeps a half-finished sign-in when the menu is closed and opened again', async () => {
+		const user = userEvent.setup();
+		render(<Board cloud={fakeBackend(new FakeServer(), null)} />);
+		const button = await screen.findByRole('button', { name: 'Sync and backup' });
+		expect(button.querySelector('.AppMenu-dot')).toBeNull();
+		await user.click(button);
+		await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+		await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+		await user.click(button);
+		await user.click(button);
+		expect(screen.getByLabelText('Code from the email')).toBeInTheDocument();
 	});
 
 	it('says it is offline rather than failing when there is no connection', async () => {

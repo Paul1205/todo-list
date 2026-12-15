@@ -11,7 +11,7 @@ const STATUS_TEXT: Record<SyncStatus, string> = {
 };
 
 const SUMMARY_STATE: Record<SyncStatus, string> = {
-	idle: 'Off',
+	idle: 'On',
 	syncing: 'Saving…',
 	synced: 'On',
 	offline: 'Offline',
@@ -29,8 +29,6 @@ function messageOf(error: unknown): string {
 
 export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }) {
 	const { user, status } = cloud;
-	// The body only exists while the section is open, as browsers hide a closed <details>'s content.
-	const [open, setOpen] = useState(false);
 	const [step, setStep] = useState<Step>({ name: 'email' });
 	const [email, setEmail] = useState('');
 	const [code, setCode] = useState('');
@@ -38,6 +36,7 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 	const [problem, setProblem] = useState<string | null>(null);
 	const problemId = useId();
 	const hintId = useId();
+	const headingId = useId();
 
 	// Still checking for a saved session: show nothing rather than a sign-in form that flickers away.
 	if (user === undefined) return null;
@@ -85,18 +84,14 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 		});
 	};
 
-	const state = user ? SUMMARY_STATE[status] : SUMMARY_STATE.idle;
-
 	return (
-		<details className="Card BackupPanel SyncPanel" onToggle={(event) => { setOpen(event.currentTarget.open); }}>
-			<summary>
-				<span>
-					Sync <span className="SyncPanel-state" data-status={user ? status : 'idle'}>{state}</span>
-				</span>
-				<Icon name="cloud" width={15} height={15} />
-			</summary>
-			{open && (
-				<div className="BackupPanel-body">
+		<section className="MenuSection" aria-labelledby={headingId}>
+			<h2 className="MenuSection-heading" id={headingId}>
+				<Icon name="cloud" width={16} height={16} />
+				Sync
+				{user && <span className="SyncPanel-state" data-status={status}>{SUMMARY_STATE[status]}</span>}
+			</h2>
+				<div className="MenuSection-body">
 					{user ? (
 						<>
 							<p className="BackupPanel-text">
@@ -172,7 +167,6 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 					)}
 					{problem && <p className="BackupPanel-error" id={problemId} role="alert">{problem}</p>}
 				</div>
-			)}
-		</details>
+		</section>
 	);
 });
