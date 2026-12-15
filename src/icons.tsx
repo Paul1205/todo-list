@@ -78,6 +78,13 @@ const PATHS = {
 		</>
 	),
 	note: <path d="M5 6h14M5 11h14M5 16h9" />,
+	checklist: (
+		<>
+			<path d="m4 6.5 1.5 1.5L8 5.5M4 12.5 5.5 14 8 11.5M4 18.5 5.5 20 8 17.5" />
+			<path d="M11.5 7h8.5M11.5 13h8.5M11.5 19h8.5" />
+		</>
+	),
+	chevron: <path d="m6 9 6 6 6-6" />,
 	more: (
 		<>
 			<circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none" />

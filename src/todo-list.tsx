@@ -47,7 +47,7 @@ function offsetFor(drag: Drag | null, index: number): number {
 	return 0;
 }
 
-export const TodoList = memo(function TodoList({ todos, today, canReorder, emptyMessage, remove, handleStatus, editTodo, handleSave, reschedule, focusNewTodo, move, announce }: TodoListProps) {
+export const TodoList = memo(function TodoList({ todos, today, canReorder, emptyMessage, remove, handleStatus, editTodo, handleSave, toggleSubtask, reschedule, focusNewTodo, move, announce }: TodoListProps) {
 	const listRef = useRef<HTMLUListElement>(null);
 	// The drag lives in a ref, read by the pointer handlers, and is mirrored to state for rendering.
 	const dragRef = useRef<Drag | null>(null);
@@ -142,6 +142,7 @@ export const TodoList = memo(function TodoList({ todos, today, canReorder, empty
 						editTodo={editTodo}
 						handleSave={handleSave}
 						reschedule={reschedule}
+						toggleSubtask={toggleSubtask}
 						focusNewTodo={focusNewTodo}
 						moveBy={moveBy}
 						dragStart={dragStart}

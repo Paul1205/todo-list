@@ -188,6 +188,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 			focusId: first.id,
 		});
 	}, []);
+	const toggleSubtask = useCallback((id: string, subtaskId: string) => { dispatch({ type: 'toggleSubtask', id, subtaskId }); }, []);
 	const reschedule = useCallback((id: string, due: string) => { rescheduleMany([id], due); }, [rescheduleMany]);
 	const clearCompleted = useCallback(() => {
 		const removed = removedBy(todosRef.current, { type: 'clearCompleted' });
@@ -309,6 +310,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 						editTodo={editTodo}
 						handleSave={handleSave}
 						reschedule={reschedule}
+						toggleSubtask={toggleSubtask}
 						focusNewTodo={focusNewTodo}
 						move={move}
 						announce={setAnnouncement}

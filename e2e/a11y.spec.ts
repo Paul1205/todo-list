@@ -62,6 +62,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectNoViolations(page);
 		});
 
+		test('a checklist, open on its row and in the edit form, has none', async ({ page }) => {
+			await openWith(page, [{ id: 'p', text: 'Plan trip', status: 'Active', subtasks: [{ id: 's1', text: 'Book hotel', done: true }, { id: 's2', text: 'Rent car', done: false }] }]);
+			await page.getByRole('button', { name: /steps done, "Plan trip"$/ }).click();
+			await expect(page.getByRole('checkbox', { name: 'Rent car' })).toBeVisible();
+			await expectNoViolations(page);
+			await page.locator('.TodoItem').hover();
+			await page.getByRole('button', { name: 'Edit "Plan trip"' }).click();
+			await expect(page.getByLabel('New step')).toBeVisible();
+			await expectNoViolations(page);
+		});
+
 		test('the undo toast has none', async ({ page }) => {
 			await openWith(page, sample);
 			await page.getByRole('button', { name: 'Delete "Buy groceries"' }).click({ force: true });

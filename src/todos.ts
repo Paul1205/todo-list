@@ -35,6 +35,16 @@ export function isRepeat(value: unknown): value is Repeat {
 	return REPEATS.includes(value as Repeat);
 }
 
+/** A step in a todo's checklist. */
+export interface Subtask {
+	id: string;
+	text: string;
+	done: boolean;
+}
+
+export const MAX_SUBTASKS = 50;
+export const MAX_SUBTASK_LENGTH = 500;
+
 /** What a todo is made of when it is added or edited. */
 export interface TodoFields {
 	text: string;
@@ -47,9 +57,11 @@ export interface TodoFields {
 	tags: string[];
 	/** Checking off a repeating todo moves it to its next due date instead of completing it. */
 	repeat: Repeat;
+	/** A checklist of steps; empty for none. */
+	subtasks: Subtask[];
 }
 
-export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, notes: '', tags: [], repeat: 'none' };
+export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, notes: '', tags: [], repeat: 'none', subtasks: [] };
 
 export const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
@@ -113,6 +125,7 @@ export type TodoAction =
 	/** `today` is the local date, needed to move a repeating todo to its next due date. */
 	| { type: 'toggle'; id: string; today: string }
 	| { type: 'setEditable'; id: string; isEditable: boolean }
+	| { type: 'toggleSubtask'; id: string; subtaskId: string }
 	| ({ type: 'save'; id: string } & TodoFields)
 	| { type: 'move'; id: string; targetId: string }
 	/** New due dates by todo id, e.g. to move overdue todos to today, or to undo that. */
@@ -138,6 +151,7 @@ export type Filter = (typeof FILTERS)[number];
 function matches(todo: Todo, needle: string): boolean {
 	if (!needle) return true;
 	if (todo.text.toLocaleLowerCase().includes(needle) || todo.notes.toLocaleLowerCase().includes(needle)) return true;
+	if (todo.subtasks.some((subtask) => subtask.text.toLocaleLowerCase().includes(needle))) return true;
 	const tagNeedle = needle.replace(/^#/, '');
 	return tagNeedle !== '' && todo.tags.some((tag) => tag.includes(tagNeedle));
 }
@@ -240,8 +254,12 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.map((todo) => {
 				if (todo.id !== action.id) return todo;
 				// A repeating todo is never completed: checking it off moves it to its next date.
+				// Its checklist starts over for the next time.
 				if (todo.status === ACTIVE && todo.repeat !== 'none') {
-					return { ...todo, due: nextDue(todo.due, todo.repeat, action.today) };
+					const subtasks = todo.subtasks.some((subtask) => subtask.done)
+						? todo.subtasks.map((subtask) => ({ ...subtask, done: false }))
+						: todo.subtasks;
+					return { ...todo, due: nextDue(todo.due, todo.repeat, action.today), subtasks };
 				}
 				return { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE };
 			});
@@ -250,6 +268,12 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 				const due = Object.hasOwn(action.dues, todo.id) ? action.dues[todo.id] : undefined;
 				return due === undefined || due === todo.due ? todo : { ...todo, due };
 			});
+		case 'toggleSubtask':
+			return todos.map((todo) =>
+				todo.id === action.id
+					? { ...todo, subtasks: todo.subtasks.map((subtask) => (subtask.id === action.subtaskId ? { ...subtask, done: !subtask.done } : subtask)) }
+					: todo,
+			);
 		case 'setEditable':
 			return todos.map((todo) =>
 				todo.id === action.id ? { ...todo, isEditable: action.isEditable } : todo,
@@ -305,7 +329,25 @@ function fieldsOf(fields: TodoFields): TodoFields {
 		notes: fields.notes,
 		tags: cleanTags(fields.tags),
 		repeat: fields.repeat,
+		subtasks: cleanSubtasks(fields.subtasks),
 	};
+}
+
+/** Subtasks with text, trimmed and capped, without repeated ids, at most MAX_SUBTASKS. */
+export function cleanSubtasks(raw: readonly unknown[]): Subtask[] {
+	const seen = new Set<string>();
+	const subtasks: Subtask[] = [];
+	for (const value of raw) {
+		if (subtasks.length >= MAX_SUBTASKS) break;
+		if (typeof value !== 'object' || value === null) continue;
+		const { id, text, done } = value as Record<string, unknown>;
+		if (typeof id !== 'string' || typeof text !== 'string' || seen.has(id)) continue;
+		const trimmed = text.trim().slice(0, MAX_SUBTASK_LENGTH);
+		if (!trimmed) continue;
+		seen.add(id);
+		subtasks.push({ id, text: trimmed, done: done === true });
+	}
+	return subtasks;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -329,6 +371,7 @@ export function toTodo(value: unknown): Todo | null {
 		notes: typeof todo.notes === 'string' ? todo.notes.slice(0, MAX_NOTES_LENGTH) : '',
 		tags: Array.isArray(todo.tags) ? cleanTags(todo.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
 		repeat: isRepeat(todo.repeat) ? todo.repeat : 'none',
+		subtasks: Array.isArray(todo.subtasks) ? cleanSubtasks(todo.subtasks) : [],
 		// Never restore a todo stuck in edit mode.
 		isEditable: false,
 	};
@@ -360,7 +403,7 @@ export function parseTodos(raw: string | null): Todo[] {
  * A todo as saved: edit mode is per-tab UI state, so it is left out, and so are fields at their
  * defaults, so lists that do not use a feature save exactly as they did before it existed.
  */
-export function toSaved({ id, text, status, priority, due, notes, tags, repeat }: Todo): Record<string, unknown> {
+export function toSaved({ id, text, status, priority, due, notes, tags, repeat, subtasks }: Todo): Record<string, unknown> {
 	return {
 		id,
 		text,
@@ -370,6 +413,7 @@ export function toSaved({ id, text, status, priority, due, notes, tags, repeat }
 		...(notes === '' ? {} : { notes }),
 		...(tags.length === 0 ? {} : { tags }),
 		...(repeat === 'none' ? {} : { repeat }),
+		...(subtasks.length === 0 ? {} : { subtasks: subtasks.map(({ id: stepId, text: stepText, done }) => ({ id: stepId, text: stepText, done })) }),
 	};
 }
 
