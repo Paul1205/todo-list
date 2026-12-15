@@ -22,6 +22,7 @@
 	--accent-soft: light-dark(#eeeefe, #25234a);
 	--danger: light-dark(#c0262d, #ff8a8f);
 	--danger-soft: light-dark(#fdecec, #3a1d20);
+	--success: light-dark(#1a7f37, #4ade80);
 	--medium: light-dark(#9a5800, #f2b14c);
 	--low: light-dark(#2563c9, #7fb0ff);
 
@@ -245,9 +246,111 @@ button:disabled {
 	color: var(--danger);
 }
 
-.ThemeToggle {
+.HeaderButton {
+	position: relative;
 	border: 1px solid var(--border);
 	background: var(--surface);
+}
+
+.Header-actions {
+	display: flex;
+	gap: 0.5rem;
+}
+
+/* Header menu: sync, backup and reminders */
+
+.AppMenu {
+	position: relative;
+}
+
+.AppMenu-dot {
+	position: absolute;
+	top: 0.3rem;
+	right: 0.3rem;
+	width: 0.5rem;
+	height: 0.5rem;
+	border-radius: 50%;
+	background: var(--muted);
+	box-shadow: 0 0 0 2px var(--surface);
+}
+
+.AppMenu-dot[data-status='synced'],
+.AppMenu-dot[data-status='idle'] {
+	background: var(--success);
+}
+
+.AppMenu-dot[data-status='offline'] {
+	background: var(--medium);
+}
+
+.AppMenu-dot[data-status='error'] {
+	background: var(--danger);
+}
+
+.AppMenu-panel {
+	/* A popover sits in the top layer; the menu places it under its button. */
+	position: absolute;
+	inset: auto;
+	margin: 0;
+	width: min(23rem, calc(100vw - 1.5rem));
+	max-height: min(40rem, calc(100dvh - 6rem));
+	overflow: auto;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	background: var(--surface);
+	color: var(--text);
+	box-shadow: var(--shadow), 0 16px 40px -12px rgb(28 25 20 / 0.18);
+	text-align: left;
+}
+
+/* Browsers without popovers: the panel hangs off its button instead. */
+.AppMenu-panel:not([popover]) {
+	top: calc(100% + 0.5rem);
+	right: 0;
+	z-index: 20;
+}
+
+.AppMenu-panel:not([popover])[hidden] {
+	display: none;
+}
+
+:root[data-theme='dark'] .AppMenu-panel {
+	box-shadow: var(--shadow-dark);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) .AppMenu-panel {
+		box-shadow: var(--shadow-dark);
+	}
+}
+
+.MenuSection {
+	display: grid;
+	gap: 0.75rem;
+	padding: 1rem;
+}
+
+.MenuSection + .MenuSection {
+	border-top: 1px solid var(--border);
+}
+
+.MenuSection-heading {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.MenuSection-heading svg {
+	color: var(--muted);
+}
+
+.MenuSection-body {
+	display: grid;
+	gap: 0.625rem;
 }
 
 /* New-todo form */
@@ -834,23 +937,11 @@ textarea::placeholder {
 
 /* Backup and reminders */
 
-.BackupPanel {
-	margin-top: 1rem;
-}
-
-.BackupPanel + .BackupPanel {
-	margin-top: 0.5rem;
-}
-
 /* Sync */
 
-.SyncPanel summary > span {
-	display: inline-flex;
-	align-items: baseline;
-	gap: 0.5rem;
-}
-
 .SyncPanel-state {
+	margin-left: auto;
+	color: var(--muted);
 	font-weight: 500;
 	font-size: 0.8125rem;
 }
@@ -889,37 +980,6 @@ textarea::placeholder {
 	outline: none;
 	border-color: var(--accent);
 	box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.BackupPanel summary {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding: 0.875rem 1rem;
-	color: var(--muted);
-	font-size: 0.875rem;
-	font-weight: 600;
-	list-style: none;
-	cursor: pointer;
-	border-radius: var(--radius);
-}
-
-.BackupPanel summary::-webkit-details-marker {
-	display: none;
-}
-
-.BackupPanel summary:hover {
-	color: var(--text);
-}
-
-.BackupPanel[open] summary {
-	color: var(--text);
-}
-
-.BackupPanel-body {
-	display: grid;
-	gap: 0.625rem;
-	padding: 0 1rem 1rem;
 }
 
 .BackupPanel-text,

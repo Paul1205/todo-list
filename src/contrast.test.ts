@@ -52,6 +52,8 @@ const PAIRS: [string, string, number][] = [
 	['accent-text', 'accent-hover', 4.5],
 	['danger', 'surface', 4.5],
 	['danger', 'danger-soft', 4.5],
+	// The menu button's sync dot (a non-text graphic, so 3:1).
+	['success', 'surface', 3],
 	['border-strong', 'surface', 3],
 	['border-strong', 'surface-hover', 3],
 ];

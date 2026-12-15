@@ -31,8 +31,9 @@ import { BackupPanel } from './backup-panel';
 import { useReminders } from './reminders';
 import { usePersistentStorage } from './use-persistent-storage';
 import type { CloudBackend } from './cloud';
-import { useCloudSync } from './use-cloud-sync';
+import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
+import { AppMenu } from './app-menu';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
@@ -211,7 +212,23 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 
 	return (
 		<div className="Board">
-			<Title today={today} />
+			<Title today={today}>
+				<AppMenu
+					{...(cloud ? syncSummary(sync) : { label: 'Backup and reminders' })}
+					title={cloud ? 'Sync and backup' : 'Backup and reminders'}
+					icon={cloud ? 'cloud' : 'more'}
+				>
+					{cloud && <SyncPanel cloud={sync} />}
+					<BackupPanel
+						todos={todos}
+						today={today}
+						onImport={importTodos}
+						announce={setAnnouncement}
+						storage={storage}
+						reminders={reminders}
+					/>
+				</AppMenu>
+			</Title>
 
 			<div className="Progress">
 				<div
@@ -271,16 +288,6 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					</button>
 				</footer>
 			</section>
-
-			{cloud && <SyncPanel cloud={sync} />}
-			<BackupPanel
-				todos={todos}
-				today={today}
-				onImport={importTodos}
-				announce={setAnnouncement}
-				storage={storage}
-				reminders={reminders}
-			/>
 
 			<p className="Shortcuts">
 				<span><kbd>N</kbd> new task</span>

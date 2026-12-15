@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { CODE, FakeSupabase } from './fake-supabase';
-import { expectNoViolations, openWith, rowTexts, sample } from './helpers';
+import { expectNoViolations, openMenu, openWith, rowTexts, sample } from './helpers';
 
 // The real Supabase client library, built into the app, against a fake project: checks that the
 // app calls Supabase the way the library and the SQL in supabase/schema.sql expect.
@@ -15,7 +15,7 @@ async function device(browser: Browser, server: FakeSupabase, todos: unknown[] =
 }
 
 async function signIn(page: Page, email = 'alice@example.com', checkAccessibility = false) {
-	await page.getByText('Sync', { exact: false }).first().click();
+	await openMenu(page);
 	if (checkAccessibility) await expectNoViolations(page);
 	await page.getByLabel('Email').fill(email);
 	await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
@@ -56,7 +56,7 @@ test('signs in with an emailed code and keeps two devices in step', async ({ bro
 	// Still signed in after a reload, with the list loaded from the account.
 	await laptop.reload();
 	await expect(rowTexts(laptop)).toHaveText([...sample.map((todo) => todo.text), 'Added on the phone']);
-	await laptop.getByText('Sync', { exact: false }).first().click();
+	await openMenu(laptop);
 	await expect(laptop.getByText('Signed in as')).toBeVisible();
 
 	// Signing out clears this device; the account keeps the list.
@@ -71,7 +71,7 @@ test('signs in with an emailed code and keeps two devices in step', async ({ bro
 test('a wrong code says so', async ({ browser }) => {
 	const server = new FakeSupabase();
 	const page = await device(browser, server);
-	await page.getByText('Sync', { exact: false }).first().click();
+	await openMenu(page);
 	await page.getByLabel('Email').fill('alice@example.com');
 	await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
 	await page.getByLabel('Code from the email').fill('654321');

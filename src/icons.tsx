@@ -78,6 +78,13 @@ const PATHS = {
 		</>
 	),
 	note: <path d="M5 6h14M5 11h14M5 16h9" />,
+	more: (
+		<>
+			<circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none" />
+			<circle cx="18.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+		</>
+	),
 	cloud: <path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5Z" />,
 } satisfies Record<string, ReactNode>;
 

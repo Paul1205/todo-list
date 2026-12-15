@@ -15,7 +15,7 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.
 - Works offline and installs as an app; a new version waits until you choose to reload.
-- Backup & reminders (below the list): export the list as JSON and import it back, and an optional
+- Backup & reminders (the menu at the top right): export the list as JSON and import it back, and an optional
   once-a-day notification for tasks due today. Browsers only run the app while it is open, so the
   reminder comes when you open it (or at midnight if it is left open).
 - Sync (optional): sign in with your email to keep the list in your account and on every device.

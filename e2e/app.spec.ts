@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { isoDay, openWith, rowTexts, sample, savedTodos } from './helpers';
+import { isoDay, openMenu, openWith, rowTexts, sample, savedTodos } from './helpers';
 
 test('adds a todo with tags and a priority, and keeps it after a reload', async ({ page }) => {
 	await openWith(page);
@@ -78,7 +78,7 @@ test('shows changes made in another tab', async ({ page, context }) => {
 
 test('exports a backup and imports it back', async ({ page }, testInfo) => {
 	await openWith(page, sample);
-	await page.getByText('Backup & reminders').click();
+	await openMenu(page);
 	const download = page.waitForEvent('download');
 	await page.getByRole('button', { name: 'Export backup' }).click();
 	const file = await download;
@@ -88,7 +88,7 @@ test('exports a backup and imports it back', async ({ page }, testInfo) => {
 
 	// Wipe the list, then restore it from the file.
 	await openWith(page, [{ id: 'z', text: 'Something else', status: 'Active' }]);
-	await page.getByText('Backup & reminders').click();
+	await openMenu(page);
 	await page.getByLabel('Backup file').setInputFiles(path);
 	await expect(page.getByText('Imported 4 todos')).toBeVisible();
 	await expect(rowTexts(page)).toHaveText(sample.map((todo) => todo.text));
