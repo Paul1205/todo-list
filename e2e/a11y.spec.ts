@@ -73,6 +73,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectNoViolations(page);
 		});
 
+		test('selection mode, with a todo selected, has none', async ({ page }) => {
+			await openWith(page, sample);
+			await page.getByRole('button', { name: 'Select', exact: true }).click();
+			await page.getByRole('checkbox', { name: 'Select "Water the plants"' }).check();
+			await expect(page.getByText('1 selected')).toBeVisible();
+			await expectNoViolations(page);
+		});
+
 		test('the undo toast has none', async ({ page }) => {
 			await openWith(page, sample);
 			await page.getByRole('button', { name: 'Delete "Buy groceries"' }).click({ force: true });

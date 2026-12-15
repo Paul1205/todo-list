@@ -32,6 +32,10 @@ interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 	today: string;
 	/** False while the list is sorted, when the on-screen order is not the saved order. */
 	canReorder: boolean;
+	/** In selection mode the row's checkbox selects it instead of checking it off. */
+	selecting: boolean;
+	selected: boolean;
+	select: (id: string) => void;
 	/** Vertical offset while a drag is in progress, in pixels. */
 	offset: number;
 	isDragging: boolean;
@@ -41,6 +45,9 @@ export const TodoItem = memo(function TodoItem({
 	todo,
 	today,
 	canReorder,
+	selecting,
+	selected,
+	select,
 	remove,
 	handleStatus,
 	editTodo,
@@ -308,12 +315,12 @@ export const TodoItem = memo(function TodoItem({
 
 	return (
 		<li
-			className={`TodoItem ${status}${isDragging ? ' isDragging' : ''}`}
+			className={`TodoItem ${status}${isDragging ? ' isDragging' : ''}${selecting && selected ? ' isSelected' : ''}`}
 			data-id={id}
 			style={style}
 			onKeyDown={onRowKeyDown}
 		>
-			{canReorder && (
+			{canReorder && !selecting && (
 			<button
 				type="button"
 				className="DragHandle"
@@ -332,14 +339,26 @@ export const TodoItem = memo(function TodoItem({
 			{/* The chips sit outside the label, so the checkbox is named by the text alone and
 			    described by the chips. */}
 			<div className="TodoContent">
-				<input
-					id={checkboxId}
-					type="checkbox"
-					className="Checkbox"
-					checked={completed}
-					onChange={() => { handleStatus(id); }}
-					aria-describedby={describedBy}
-				/>
+				{selecting ? (
+					<input
+						id={checkboxId}
+						type="checkbox"
+						className="Checkbox Checkbox--select"
+						checked={selected}
+						onChange={() => { select(id); }}
+						aria-label={`Select "${text}"`}
+						aria-describedby={describedBy}
+					/>
+				) : (
+					<input
+						id={checkboxId}
+						type="checkbox"
+						className="Checkbox"
+						checked={completed}
+						onChange={() => { handleStatus(id); }}
+						aria-describedby={describedBy}
+					/>
+				)}
 				<div className="TodoBody">
 					<label htmlFor={checkboxId} className="TodoText">{text}</label>
 					{notes && <p className="TodoNotes" id={notesId}>{notes}</p>}
@@ -405,7 +424,7 @@ export const TodoItem = memo(function TodoItem({
 							)}
 						</>
 					)}
-					{overdue && (
+					{overdue && !selecting && (
 						<span className="Snooze" role="group" aria-label={`Move "${text}"`}>
 							<button type="button" className="Snooze-button" aria-label={`Move "${text}" to today`} onClick={() => { reschedule(id, today); }}>
 								Today
@@ -417,6 +436,7 @@ export const TodoItem = memo(function TodoItem({
 					)}
 				</div>
 			</div>
+			{!selecting && (
 			<div className="TodoActions">
 				{/* The names include the todo text so screen-reader users can tell rows apart. */}
 				<button
@@ -439,6 +459,7 @@ export const TodoItem = memo(function TodoItem({
 					<Icon name="trash" />
 				</button>
 			</div>
+			)}
 		</li>
 	);
 });

@@ -10,6 +10,8 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   monday`, `Trip dec 24`, `Renew in 2 weeks`. What was understood shows as chips before you add it;
   remove a chip to keep those words as text.
 - Today view: everything due today or overdue, overdue first, with "Move all to today".
+- Select several todos (Select, next to Sort) to complete, move to today or tomorrow, tag or delete
+  them together; each can be undone.
 - Checklists: add steps to a todo when editing it; the row shows progress (2/5) and opens to tick
   steps off. A repeating todo's steps start over each time.
 - Notes, and tags: type `#tags` when adding (`Buy milk #errands`) or edit them; filter by tag.

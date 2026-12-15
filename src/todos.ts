@@ -122,6 +122,10 @@ export interface RemovedTodo {
 export type TodoAction =
 	| ({ type: 'add' } & TodoFields)
 	| { type: 'remove'; id: string }
+	| { type: 'removeMany'; ids: string[] }
+	/** Check off several todos at once; repeating ones move to their next date, as with toggle. */
+	| { type: 'completeMany'; ids: string[]; today: string }
+	| { type: 'tagMany'; ids: string[]; tag: string }
 	/** `today` is the local date, needed to move a repeating todo to its next due date. */
 	| { type: 'toggle'; id: string; today: string }
 	| { type: 'setEditable'; id: string; isEditable: boolean }
@@ -135,6 +139,8 @@ export type TodoAction =
 	| { type: 'sync'; todos: Todo[] }
 	/** Put back one todo as it was, e.g. to undo checking off a repeating todo. */
 	| { type: 'put'; todo: Todo }
+	/** Put back several todos as they were, e.g. to undo a change made to a selection. */
+	| { type: 'putMany'; todos: Todo[] }
 	/** Replace the whole list, e.g. on import or when undoing an import. */
 	| { type: 'replace'; todos: Todo[] }
 	/**
@@ -234,10 +240,15 @@ export function sortTodos(todos: Todo[], sort: Sort): Todo[] {
 }
 
 /** The todos the given action would remove, with their positions, for Undo. */
-export function removedBy(todos: Todo[], action: { type: 'remove'; id: string } | { type: 'clearCompleted' }): RemovedTodo[] {
+export function removedBy(
+	todos: Todo[],
+	action: { type: 'remove'; id: string } | { type: 'removeMany'; ids: string[] } | { type: 'clearCompleted' },
+): RemovedTodo[] {
 	const removed: RemovedTodo[] = [];
+	const ids = action.type === 'removeMany' ? new Set(action.ids) : null;
 	todos.forEach((todo, index) => {
-		if (action.type === 'remove' ? todo.id === action.id : todo.status === COMPLETED) {
+		const goes = action.type === 'remove' ? todo.id === action.id : ids ? ids.has(todo.id) : todo.status === COMPLETED;
+		if (goes) {
 			removed.push({ todo: { ...todo, isEditable: false }, index });
 		}
 	});
@@ -250,6 +261,24 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return [...todos, { id: crypto.randomUUID(), ...fieldsOf(action), status: ACTIVE, isEditable: false }];
 		case 'remove':
 			return todos.filter((todo) => todo.id !== action.id);
+		case 'removeMany': {
+			const ids = new Set(action.ids);
+			return todos.filter((todo) => !ids.has(todo.id));
+		}
+		case 'completeMany': {
+			const ids = new Set(action.ids);
+			return todos.map((todo) =>
+				ids.has(todo.id) && todo.status === ACTIVE ? todosReducer([todo], { type: 'toggle', id: todo.id, today: action.today })[0] ?? todo : todo,
+			);
+		}
+		case 'tagMany': {
+			const ids = new Set(action.ids);
+			const [tag] = cleanTags([action.tag]);
+			if (!tag) return todos;
+			return todos.map((todo) =>
+				ids.has(todo.id) && !todo.tags.includes(tag) && todo.tags.length < MAX_TAGS ? { ...todo, tags: [...todo.tags, tag] } : todo,
+			);
+		}
 		case 'toggle':
 			return todos.map((todo) => {
 				if (todo.id !== action.id) return todo;
@@ -312,6 +341,13 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.filter((todo) => todo.status !== COMPLETED);
 		case 'put':
 			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
+		case 'putMany': {
+			const byId = new Map(action.todos.map((todo) => [todo.id, todo]));
+			return todos.map((todo) => {
+				const old = byId.get(todo.id);
+				return old ? { ...old, isEditable: todo.isEditable } : todo;
+			});
+		}
 		case 'replace':
 			return action.todos.map((todo) => ({ ...todo, isEditable: false }));
 		case 'merge': {
