@@ -15,6 +15,8 @@ import {
 	STORAGE_KEY,
 	allTags,
 	filterTodos,
+	isDueBy,
+	isOverdue,
 	loadTodos,
 	parseTodos,
 	removedBy,
@@ -168,6 +170,25 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const editTodo = useCallback((id: string, isEditable: boolean) => { dispatch({ type: 'setEditable', id, isEditable }); }, []);
 	const handleSave = useCallback((id: string, fields: TodoFields) => { dispatch({ type: 'save', id, ...fields }); }, []);
 	const move = useCallback((id: string, targetId: string) => { dispatch({ type: 'move', id, targetId }); }, []);
+
+	/** Moves todos to a new date, offering Undo, and keeps focus on the first one's row if it stays. */
+	const rescheduleMany = useCallback((ids: string[], due: string) => {
+		const moved = todosRef.current.filter((todo) => ids.includes(todo.id));
+		const first = moved[0];
+		if (!first) return;
+		dispatch({ type: 'reschedule', dues: Object.fromEntries(moved.map((todo) => [todo.id, due])) });
+		const when = due === todayRef.current ? 'today' : 'tomorrow';
+		const what = moved.length === 1 ? `"${first.text}"` : `${String(moved.length)} todos`;
+		focusAfterUndo.current = first.id;
+		setAnnouncement(`Moved ${what} to ${when}.`);
+		setUndo({
+			message: `Moved ${what} to ${when}`,
+			action: { type: 'reschedule', dues: Object.fromEntries(moved.map((todo) => [todo.id, todo.due])) },
+			undone: moved.length === 1 ? 'Due date restored.' : 'Due dates restored.',
+			focusId: first.id,
+		});
+	}, []);
+	const reschedule = useCallback((id: string, due: string) => { rescheduleMany([id], due); }, [rescheduleMany]);
 	const clearCompleted = useCallback(() => {
 		const removed = removedBy(todosRef.current, { type: 'clearCompleted' });
 		dispatch({ type: 'clearCompleted' });
@@ -206,9 +227,15 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const activeTag = tag !== null && tags.includes(tag) ? tag : null;
 	const trimmedQuery = query.trim();
 	const tagged = activeTag ? ` tagged #${activeTag}` : '';
+	const dueTodos = todos.filter((todo) => isDueBy(todo, today));
+	const overdueIds = dueTodos.filter((todo) => isOverdue(todo, today)).map((todo) => todo.id);
+	const kind = filter === 'All' || filter === 'Today' ? '' : `${filter.toLowerCase()} `;
+	const scope = filter === 'Today' ? ' due today' : '';
 	const emptyMessage = trimmedQuery
-		? `No ${filter === 'All' ? '' : `${filter.toLowerCase()} `}todos${tagged} match "${trimmedQuery}".`
-		: `No ${filter.toLowerCase()} todos${tagged}.`;
+		? `No ${kind}todos${scope}${tagged} match "${trimmedQuery}".`
+		: filter === 'Today' && !activeTag ? 'Nothing due today.' : `No ${kind}todos${scope}${tagged}.`;
+	// Today shows what is overdue first, whatever order the list is in.
+	const viewSort = filter === 'Today' && sort === 'manual' ? 'due' : sort;
 
 	return (
 		<div className="Board">
@@ -247,10 +274,10 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 				</span>
 			</div>
 
-			<TodoForm addTodo={addTodo} inputRef={newTodoRef} />
+			<TodoForm addTodo={addTodo} today={today} inputRef={newTodoRef} />
 
 			<div className="Toolbar">
-				<TodoFilters filter={filter} setFilter={setFilter} />
+				<TodoFilters filter={filter} setFilter={setFilter} counts={{ Today: dueTodos.length }} />
 				<TodoSearch query={query} setQuery={setQuery} inputRef={searchRef} />
 			</div>
 			<TodoViewOptions sort={sort} setSort={setSort} tags={tags} tag={activeTag} setTag={setTag} />
@@ -263,19 +290,30 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 						<p className="EmptyState-text">Add a task above to get started.</p>
 					</div>
 				) : (
+					<>
+					{filter === 'Today' && overdueIds.length > 0 && (
+						<div className="OverdueBar">
+							<span>{overdueIds.length} overdue</span>
+							<button type="button" className="Button Button--ghost Button--small" onClick={() => { rescheduleMany(overdueIds, today); }}>
+								Move all to today
+							</button>
+						</div>
+					)}
 					<TodoList
-						todos={sortTodos(filterTodos(todos, filter, query, activeTag), sort)}
+						todos={sortTodos(filterTodos(todos, filter, query, activeTag, today), viewSort)}
 						today={today}
-						canReorder={sort === 'manual'}
+						canReorder={viewSort === 'manual'}
 						emptyMessage={emptyMessage}
 						remove={remove}
 						handleStatus={toggle}
 						editTodo={editTodo}
 						handleSave={handleSave}
+						reschedule={reschedule}
 						focusNewTodo={focusNewTodo}
 						move={move}
 						announce={setAnnouncement}
 					/>
+					</>
 				)}
 				<footer className="ListFooter">
 					<p className="Counts">

@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { dateFromISO, describeDue } from './dates';
+import { addInterval, dateFromISO, describeDue } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
 import { COMPLETED, MAX_NOTES_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Todo, type TodoFields } from './todos';
 
@@ -9,6 +9,8 @@ export interface TodoItemHandlers {
 	handleStatus: (id: string) => void;
 	editTodo: (id: string, isEditable: boolean) => void;
 	handleSave: (id: string, fields: TodoFields) => void;
+	/** Give a todo a new due date (the overdue row's Today and Tomorrow buttons). */
+	reschedule: (id: string, due: string) => void;
 	/** Called when deleting the last todo leaves no other row to move focus to. */
 	focusNewTodo: () => void;
 }
@@ -41,6 +43,7 @@ export const TodoItem = memo(function TodoItem({
 	handleStatus,
 	editTodo,
 	handleSave,
+	reschedule,
 	focusNewTodo,
 	moveBy,
 	dragStart,
@@ -173,6 +176,7 @@ export const TodoItem = memo(function TodoItem({
 	}
 
 	const completed = status === COMPLETED;
+	const overdue = !completed && due !== null && due < today;
 	const dueInfo = due ? describeDue(due, dateFromISO(today)) : null;
 	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0;
 	const description = [
@@ -276,6 +280,16 @@ export const TodoItem = memo(function TodoItem({
 								))}
 							</span>
 						</>
+					)}
+					{overdue && (
+						<span className="Snooze" role="group" aria-label={`Move "${text}"`}>
+							<button type="button" className="Snooze-button" aria-label={`Move "${text}" to today`} onClick={() => { reschedule(id, today); }}>
+								Today
+							</button>
+							<button type="button" className="Snooze-button" aria-label={`Move "${text}" to tomorrow`} onClick={() => { reschedule(id, addInterval(today, 'daily')); }}>
+								Tomorrow
+							</button>
+						</span>
 					)}
 				</div>
 			</div>

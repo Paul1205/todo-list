@@ -1,4 +1,4 @@
-import { nextDue } from './dates';
+import { nextDue, todayISO } from './dates';
 import { mergeTodos, sameTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
@@ -115,6 +115,8 @@ export type TodoAction =
 	| { type: 'setEditable'; id: string; isEditable: boolean }
 	| ({ type: 'save'; id: string } & TodoFields)
 	| { type: 'move'; id: string; targetId: string }
+	/** New due dates by todo id, e.g. to move overdue todos to today, or to undo that. */
+	| { type: 'reschedule'; dues: Record<string, string | null> }
 	| { type: 'restore'; removed: RemovedTodo[] }
 	| { type: 'clearCompleted' }
 	| { type: 'sync'; todos: Todo[] }
@@ -128,7 +130,7 @@ export type TodoAction =
 	 */
 	| { type: 'merge'; base: Todo[]; todos: Todo[] };
 
-export const FILTERS = ['All', 'Active', 'Completed'] as const;
+export const FILTERS = ['All', 'Today', 'Active', 'Completed'] as const;
 
 export type Filter = (typeof FILTERS)[number];
 
@@ -140,11 +142,33 @@ function matches(todo: Todo, needle: string): boolean {
 	return tagNeedle !== '' && todo.tags.some((tag) => tag.includes(tagNeedle));
 }
 
-export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: string | null = null): Todo[] {
+/** An active todo due today or earlier: what the Today view shows. */
+export function isDueBy(todo: Todo, today: string): boolean {
+	// ISO dates compare correctly as strings.
+	return todo.status === ACTIVE && todo.due !== null && todo.due <= today;
+}
+
+/** An active todo whose due date has passed. */
+export function isOverdue(todo: Todo, today: string): boolean {
+	return todo.status === ACTIVE && todo.due !== null && todo.due < today;
+}
+
+function inFilter(todo: Todo, filter: Filter, today: string): boolean {
+	switch (filter) {
+		case 'All':
+			return true;
+		case 'Today':
+			return isDueBy(todo, today);
+		default:
+			return todo.status === filter;
+	}
+}
+
+export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: string | null = null, today = todayISO()): Todo[] {
 	const needle = query.trim().toLocaleLowerCase();
 	return todos.filter(
 		(todo) =>
-			(filter === 'All' || todo.status === filter) &&
+			inFilter(todo, filter, today) &&
 			(tag === null || todo.tags.includes(tag)) &&
 			matches(todo, needle),
 	);
@@ -220,6 +244,11 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 					return { ...todo, due: nextDue(todo.due, todo.repeat, action.today) };
 				}
 				return { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE };
+			});
+		case 'reschedule':
+			return todos.map((todo) => {
+				const due = Object.hasOwn(action.dues, todo.id) ? action.dues[todo.id] : undefined;
+				return due === undefined || due === todo.due ? todo : { ...todo, due };
 			});
 		case 'setEditable':
 			return todos.map((todo) =>

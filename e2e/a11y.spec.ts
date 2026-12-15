@@ -53,6 +53,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expect(menu).toBeHidden();
 		});
 
+		test('the Today view, with an overdue todo, and typed-date chips have none', async ({ page }) => {
+			await openWith(page, sample);
+			await page.getByRole('button', { name: /^Today/ }).click();
+			await expect(page.getByText('1 overdue')).toBeVisible();
+			await page.getByLabel('New todo').fill('Pay rent tomorrow !high');
+			await expect(page.locator('.QuickChip')).toHaveCount(2);
+			await expectNoViolations(page);
+		});
+
 		test('the undo toast has none', async ({ page }) => {
 			await openWith(page, sample);
 			await page.getByRole('button', { name: 'Delete "Buy groceries"' }).click({ force: true });

@@ -505,6 +505,51 @@ input::placeholder {
 	color: var(--muted);
 }
 
+/* What the new todo's text was read as: "Due Friday", "High priority" */
+
+.QuickChips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	margin: 0.5rem 0 0 1.75rem;
+}
+
+.QuickChips:empty {
+	display: none;
+}
+
+.QuickChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	height: 1.75rem;
+	padding: 0 0.125rem 0 0.625rem;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 0.75rem;
+	font-weight: 600;
+}
+
+.QuickChip-remove {
+	display: inline-grid;
+	place-items: center;
+	width: 1.5rem;
+	height: 1.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	font-size: 1rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.QuickChip-remove:hover {
+	background: var(--surface);
+}
+
 .TodoForm-hint {
 	align-self: center;
 	margin-left: 0.25rem;
@@ -586,6 +631,10 @@ input::placeholder {
 }
 
 .Segment {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
 	height: 1.875rem;
 	padding: 0 0.875rem;
 	border: 0;
@@ -599,6 +648,20 @@ input::placeholder {
 
 .Segment:hover {
 	color: var(--text);
+}
+
+.Segment-count {
+	display: inline-grid;
+	place-items: center;
+	min-width: 1.125rem;
+	height: 1.125rem;
+	margin-left: 0.375rem;
+	padding: 0 0.3rem;
+	border-radius: 999px;
+	background: var(--accent);
+	color: var(--accent-text);
+	font-size: 0.6875rem;
+	font-variant-numeric: tabular-nums;
 }
 
 .Segment[aria-pressed='true'] {
@@ -752,6 +815,53 @@ input::placeholder {
 
 .Chip--tag {
 	border-style: dashed;
+}
+
+/* Overdue rows: move to today or tomorrow */
+
+.Snooze {
+	display: flex;
+	gap: 0.375rem;
+	margin-top: 0.375rem;
+}
+
+.Snooze-button {
+	height: 1.5rem;
+	min-width: 1.5rem;
+	padding: 0 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	font-size: 0.75rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.Snooze-button:hover {
+	background: var(--surface-sunken);
+	border-color: var(--border-strong);
+}
+
+.OverdueBar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.625rem 1rem;
+	border-bottom: 1px solid var(--border);
+	background: var(--danger-soft);
+	color: var(--danger);
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.OverdueBar .Button {
+	border-color: var(--border);
+	background: var(--surface);
+	color: var(--text);
 }
 
 .TodoNotes {
@@ -1244,6 +1354,7 @@ kbd {
 	}
 
 	.Segment {
-		flex: 1;
+		flex: 1 1 auto;
+		padding: 0 0.5rem;
 	}
 }

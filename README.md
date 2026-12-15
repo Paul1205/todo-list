@@ -4,13 +4,18 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 
 ![Light and dark themes](docs/screenshots/light.png)
 
-- Priorities (low, medium, high) and due dates, shown as chips; overdue todos are flagged.
+- Priorities (low, medium, high) and due dates, shown as chips; overdue todos are flagged and can be
+  moved to today or tomorrow in one tap.
+- Type it all in the new todo: `Pay rent fri !high #home`, `Call mom tomorrow`, `Water plants every
+  monday`, `Trip dec 24`, `Renew in 2 weeks`. What was understood shows as chips before you add it;
+  remove a chip to keep those words as text.
+- Today view: everything due today or overdue, overdue first, with "Move all to today".
 - Notes, and tags: type `#tags` when adding (`Buy milk #errands`) or edit them; filter by tag.
 - Repeating todos (daily, weekly, monthly, yearly): checking one off moves it to its next date.
 - Sort by due date or priority without losing your own order.
-- Search across text, notes and tags, combined with the All / Active / Completed filter.
+- Search across text, notes and tags, combined with the All / Today / Active / Completed filter.
 - Drag the handle to reorder, or use the arrow keys on it (Alt+↑/↓ anywhere in a row).
-- Undo for Delete, Clear completed, checking off a repeating todo and Import (button in the toast, or Ctrl/⌘+Z).
+- Undo for Delete, Clear completed, checking off a repeating todo, moving due dates and Import (button in the toast, or Ctrl/⌘+Z).
 - Shortcuts: <kbd>N</kbd> new task, <kbd>/</kbd> search.
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.

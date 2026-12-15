@@ -129,3 +129,18 @@ test('installable: manifest and icons are served under the base path', async ({ 
 		expect(response.ok(), icon.src).toBe(true);
 	}
 });
+
+test('adds a todo from typed words and moves an overdue one to today', async ({ page }) => {
+	await openWith(page, sample);
+	await page.getByLabel('New todo').fill('Call Ana tomorrow !high #family');
+	await page.getByLabel('New todo').press('Enter');
+	const row = page.locator('.TodoItem', { hasText: 'Call Ana' });
+	await expect(row.locator('.TodoText')).toHaveText('Call Ana');
+	await expect(row.locator('.TodoMeta')).toContainText('High');
+	await expect(row.locator('.TodoMeta')).toContainText('Tomorrow');
+	await expect(row.locator('.TodoMeta')).toContainText('#family');
+
+	await page.getByRole('button', { name: 'Move "Write quarterly report" to today' }).click();
+	await expect(page.locator('.TodoItem', { hasText: 'Write quarterly report' }).locator('.TodoMeta')).toContainText('Today');
+	expect((await savedTodos(page)).find((todo) => todo.id === 'a')?.due).toBe(isoDay(0));
+});
