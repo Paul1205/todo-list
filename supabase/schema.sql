@@ -94,6 +94,98 @@ $$;
 revoke all on function public.delete_my_account() from public, anon;
 grant execute on function public.delete_my_account() to authenticated;
 
+-- Reminders while the app is closed (optional; see the README). One row per device that turned
+-- them on: its Web Push subscription, its time zone, and what the send-reminders function has
+-- already sent it. Users never read or write the table directly, only through the two functions
+-- below; the function that sends reminders uses the service role, which row level security lets
+-- through.
+create table if not exists public.push_subscriptions (
+	endpoint text primary key,
+	user_id uuid not null references auth.users (id) on delete cascade,
+	p256dh text not null,
+	auth text not null,
+	time_zone text not null,
+	-- The local date the morning summary was last sent (or skipped, with nothing due).
+	last_digest date,
+	-- Keys of timed reminders already sent, so each goes out once.
+	sent text[] not null default '{}',
+	updated_at timestamptz not null default now(),
+	constraint push_subscriptions_endpoint check (endpoint like 'https://%' and length(endpoint) <= 2048),
+	constraint push_subscriptions_keys check (length(p256dh) between 1 and 200 and length(auth) between 1 and 100),
+	constraint push_subscriptions_sent check (cardinality(sent) <= 1000)
+);
+create index if not exists push_subscriptions_user_id on public.push_subscriptions (user_id);
+alter table public.push_subscriptions enable row level security;
+revoke all on table public.push_subscriptions from anon, authenticated;
+
+-- Saves this device's subscription for the signed-in user. A subscription that belonged to
+-- someone else (the same browser, another account) moves to this user and starts afresh.
+create or replace function public.save_push_subscription(sub_endpoint text, sub_p256dh text, sub_auth text, sub_time_zone text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	if auth.uid() is null then
+		raise exception 'not signed in' using errcode = '42501';
+	end if;
+	if not exists (select from auth.users where id = auth.uid()) then
+		raise exception 'This account was deleted. Sign out on this device.' using errcode = '42501';
+	end if;
+	if not exists (select from pg_catalog.pg_timezone_names where name = sub_time_zone) then
+		raise exception 'unknown time zone' using errcode = '22023';
+	end if;
+	insert into public.push_subscriptions as existing (endpoint, user_id, p256dh, auth, time_zone)
+	values (sub_endpoint, auth.uid(), sub_p256dh, sub_auth, sub_time_zone)
+	on conflict (endpoint) do update set
+		p256dh = excluded.p256dh,
+		auth = excluded.auth,
+		time_zone = excluded.time_zone,
+		updated_at = now(),
+		user_id = excluded.user_id,
+		sent = case when existing.user_id = excluded.user_id then existing.sent else '{}' end,
+		last_digest = case when existing.user_id = excluded.user_id then existing.last_digest end;
+	-- At most 20 devices each: the oldest go.
+	delete from public.push_subscriptions
+	where user_id = auth.uid()
+		and endpoint not in (
+			select endpoint from public.push_subscriptions where user_id = auth.uid() order by updated_at desc limit 20
+		);
+end;
+$$;
+
+revoke all on function public.save_push_subscription(text, text, text, text) from public, anon;
+grant execute on function public.save_push_subscription(text, text, text, text) to authenticated;
+
+-- Stops reminders to one of the signed-in user's devices.
+create or replace function public.delete_push_subscription(sub_endpoint text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	if auth.uid() is null then
+		raise exception 'not signed in' using errcode = '42501';
+	end if;
+	delete from public.push_subscriptions where endpoint = sub_endpoint and user_id = auth.uid();
+end;
+$$;
+
+revoke all on function public.delete_push_subscription(text) from public, anon;
+grant execute on function public.delete_push_subscription(text) to authenticated;
+
+-- A random secret the scheduler (supabase/reminders.sql) sends with each call to send-reminders,
+-- so nobody else can make it run. Only the service role can read it.
+create table if not exists public.reminder_runner (
+	id boolean primary key default true check (id),
+	secret uuid not null default gen_random_uuid()
+);
+alter table public.reminder_runner enable row level security;
+revoke all on table public.reminder_runner from anon, authenticated;
+insert into public.reminder_runner default values on conflict do nothing;
+
 -- Tell open apps when a list changes, so other devices update within a second or two.
 -- Realtime applies the read policy above, so each user only hears about their own list.
 do $$

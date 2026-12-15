@@ -1,7 +1,7 @@
 import type { Subtask, Todo } from './todos';
 
 /** Fields merged one by one, so edits to different fields of one todo on two devices both survive. */
-const FIELDS = ['text', 'status', 'priority', 'due', 'notes', 'tags', 'repeat', 'subtasks'] as const satisfies readonly (keyof Todo)[];
+const FIELDS = ['text', 'status', 'priority', 'due', 'time', 'notes', 'tags', 'repeat', 'subtasks'] as const satisfies readonly (keyof Todo)[];
 const SUBTASK_FIELDS = ['text', 'done'] as const satisfies readonly (keyof Subtask)[];
 
 type Field = (typeof FIELDS)[number];
@@ -42,6 +42,8 @@ function mergeTodo(base: Todo, mine: Todo, theirs: Todo): Todo {
 	// Subtasks are a list of their own, merged item by item like the todos: ticking a step on one
 	// device and adding a step on another both survive.
 	merged.subtasks = mergeList(base.subtasks, mine.subtasks, theirs.subtasks, SUBTASK_LIST);
+	// A time only means something with a date: one device clearing the date clears the time too.
+	if (merged.due === null) merged.time = null;
 	return merged;
 }
 

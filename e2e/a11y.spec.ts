@@ -57,8 +57,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await openWith(page, sample);
 			await page.getByRole('button', { name: /^Today/ }).click();
 			await expect(page.getByText('1 overdue')).toBeVisible();
-			await page.getByLabel('New todo').fill('Pay rent tomorrow !high');
-			await expect(page.locator('.QuickChip')).toHaveCount(2);
+			await page.getByLabel('New todo').fill('Pay rent tomorrow at 9am !high');
+			await expect(page.locator('.QuickChip')).toHaveCount(3);
 			await expectNoViolations(page);
 		});
 
@@ -70,6 +70,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await page.locator('.TodoItem').hover();
 			await page.getByRole('button', { name: 'Edit "Plan trip"' }).click();
 			await expect(page.getByLabel('New step')).toBeVisible();
+			// With a due date, the time picker shows too.
+			await page.getByLabel('Due date').last().fill('2030-01-15');
+			await expect(page.getByLabel('Due time')).toBeVisible();
 			await expectNoViolations(page);
 		});
 

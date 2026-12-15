@@ -1,7 +1,7 @@
 import { memo, useId, useRef, useState, type ChangeEvent } from 'react';
 import { Icon } from './icons';
 import { MAX_BACKUP_BYTES, backupFileName, downloadFile, makeBackup, readBackup } from './backup';
-import type { ReminderPermission } from './reminders';
+import type { PushState, ReminderPermission } from './reminders';
 import type { StorageState } from './use-persistent-storage';
 import type { Todo } from './todos';
 
@@ -15,6 +15,8 @@ interface BackupPanelProps {
 	reminders: {
 		enabled: boolean;
 		permission: ReminderPermission;
+		push: PushState;
+		pushError: string | null;
 		enable: () => Promise<void>;
 		disable: () => void;
 	};
@@ -27,14 +29,24 @@ const STORAGE_TEXT: Record<StorageState, string> = {
 	unsupported: 'Your todos are saved in this browser only. Export a backup now and then.',
 };
 
-function reminderHint(permission: ReminderPermission): string {
-	switch (permission) {
+const WHILE_OPEN = 'A summary of what is due once a day, and a reminder at each todo’s time, while the app is open in a tab or installed.';
+
+function reminderHint({ permission, push, pushError }: BackupPanelProps['reminders']): string {
+	if (permission === 'unsupported') return 'This browser cannot show notifications.';
+	if (permission === 'denied') return 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.';
+	switch (push) {
+		case 'on':
+			return 'On this device: a summary of what is due at 9:00, and a reminder at each todo’s time, even when the app is closed.';
+		case 'connecting':
+			return 'Setting up reminders for when the app is closed…';
+		case 'error':
+			return `${WHILE_OPEN} Reminders while it is closed could not be set up: ${pushError ?? 'unknown error'}`;
+		case 'signed-out':
+			return `${WHILE_OPEN} Sign in to sync to get them while it is closed, too.`;
 		case 'unsupported':
-			return 'This browser cannot show notifications.';
-		case 'denied':
-			return 'Notifications are blocked for this site. Allow them in the browser’s site settings, then try again.';
+			return `${WHILE_OPEN} This browser cannot get them while it is closed (on iPhone and iPad, add the app to the Home Screen first).`;
 		default:
-			return 'Once a day, when the app is open in a tab or installed. Browsers cannot remind you while it is closed.';
+			return WHILE_OPEN;
 	}
 }
 
@@ -118,10 +130,10 @@ export const BackupPanel = memo(function BackupPanel({ todos, today, onImport, a
 						aria-describedby={reminderHintId}
 					/>
 					<span>
-						<Icon name="bell" width={15} height={15} /> Remind me about tasks due today
+						<Icon name="bell" width={15} height={15} /> Remind me about due tasks
 					</span>
 				</label>
-				<p className="BackupPanel-hint" id={reminderHintId}>{reminderHint(reminders.permission)}</p>
+				<p className="BackupPanel-hint" id={reminderHintId}>{reminderHint(reminders)}</p>
 			</div>
 		</section>
 	);

@@ -37,6 +37,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // Old precaches are removed once the new worker takes over.
         cleanupOutdatedCaches: true,
+        // Shows push reminders (public/push-sw.js).
+        importScripts: ['push-sw.js'],
       },
     }),
   ],
@@ -44,6 +46,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/setupTests.ts',
     // Playwright's end-to-end tests run separately, against a real browser.
-    exclude: ['e2e/**', 'node_modules/**'],
+    exclude: ['e2e/**', 'node_modules/**', 'supabase/functions/send-reminders/**'],
   },
 });

@@ -115,6 +115,15 @@ describe('sortTodos', () => {
 		expect(ids(sortTodos(list, 'priority'))).toEqual(['high-soon', 'high-late', 'med', 'low-soon', 'none']);
 	});
 
+	it('puts timed todos first on the same day, earliest first', () => {
+		const day = [
+			todo({ id: 'no-time', due: '2026-12-15' }),
+			todo({ id: 'late', due: '2026-12-15', time: '18:00' }),
+			todo({ id: 'early', due: '2026-12-15', time: '08:30' }),
+		];
+		expect(ids(sortTodos(day, 'due'))).toEqual(['early', 'late', 'no-time']);
+	});
+
 	it('leaves my order, and the original array, alone', () => {
 		expect(sortTodos(list, 'manual')).toBe(list);
 		sortTodos(list, 'due');
@@ -140,6 +149,24 @@ describe('saving and loading', () => {
 		expect(toSaved(full)).toEqual({ id: '1', text: '1', status: 'Active', due: '2026-12-14', notes: 'n', tags: ['a'], repeat: 'monthly' });
 		expect(toSaved(todo({ id: '2' }))).toEqual({ id: '2', text: '2', status: 'Active' });
 		expect(parseTodos(JSON.stringify([toSaved(full)]))).toEqual([full]);
+	});
+
+	it('saves a due time, and drops a time that is malformed or has no date', () => {
+		const timed = todo({ id: 't', due: '2026-12-15', time: '09:05' });
+		expect(toSaved(timed)).toEqual({ id: 't', text: 't', status: 'Active', due: '2026-12-15', time: '09:05' });
+		expect(parseTodos(JSON.stringify([toSaved(timed)]))).toEqual([timed]);
+		expect(parseTodos(JSON.stringify([
+			{ id: 'a', text: 'a', status: 'Active', time: '09:05' },
+			{ id: 'b', text: 'b', status: 'Active', due: '2026-12-15', time: '25:00' },
+		]))).toEqual([todo({ id: 'a' }), todo({ id: 'b', due: '2026-12-15' })]);
+	});
+
+	it('keeps the time when rescheduling, and drops it with the date', () => {
+		const list = [todo({ id: 't', due: '2026-12-14', time: '09:00' })];
+		expect(todosReducer(list, { type: 'reschedule', dues: { t: '2026-12-15' } })[0]).toMatchObject({ due: '2026-12-15', time: '09:00' });
+		expect(todosReducer(list, { type: 'reschedule', dues: { t: null } })[0]).toMatchObject({ due: null, time: null });
+		const [edited] = todosReducer(list, { type: 'save', id: 't', ...EMPTY_FIELDS, text: 't', due: null, time: '09:00' });
+		expect(edited?.time).toBeNull();
 	});
 
 	it('repairs bad new fields instead of dropping the todo, and drops repeated ids', () => {

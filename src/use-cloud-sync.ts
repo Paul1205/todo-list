@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatc
 import { detachDevice, forgetDevice, syncDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
 import { sameTodos } from './merge';
 import { readSavedTodos, type Todo, type TodoAction } from './todos';
+import { deviceEndpoint } from './push';
+import { PUSH_KEY } from './reminders';
 
 /** How long to wait after the last change before saving, so typing or dragging sends one request. */
 export const SYNC_DELAY_MS = 600;
@@ -47,6 +49,15 @@ function messageOf(error: unknown): string {
  * stays the one the app works with, so everything still works offline; changes are merged both
  * ways whenever there is a connection.
  */
+/** This device no longer gets push reminders for the account. */
+function forgetPush(): void {
+	try {
+		localStorage.removeItem(PUSH_KEY);
+	} catch {
+		// Storage unavailable.
+	}
+}
+
 export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispatch: Dispatch<TodoAction>): CloudSync {
 	const [user, setUser] = useState<CloudUser | null | undefined>(backend ? undefined : null);
 	const [status, setStatus] = useState<SyncStatus>('idle');
@@ -112,6 +123,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 					// as this device's own and sign out, rather than fail on every change from now on.
 					userRef.current = null;
 					detachDevice(gone.id);
+					forgetPush();
 					void backend.signOut().catch(() => undefined);
 					setUser(null);
 					setStatus('idle');
@@ -231,6 +243,14 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 				cleared = true;
 			}
 			if (!cleared) throw new Error(failed);
+			// This device should no longer get the account's reminders.
+			try {
+				const endpoint = await deviceEndpoint();
+				if (endpoint) await backend.deletePushDevice(endpoint);
+			} catch {
+				// The server forgets it once its push service says it is gone; nothing to tell here.
+			}
+			forgetPush();
 			try {
 				await backend.signOut();
 				return null;
@@ -264,6 +284,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 			await backend.deleteAccount();
 			userRef.current = null;
 			detachDevice(current.id);
+			forgetPush();
 		});
 		try {
 			// The session belongs to an account that no longer exists: forget it here.

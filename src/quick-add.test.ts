@@ -6,6 +6,7 @@ const TODAY = '2026-12-15';
 // Absent findings read as undefined, so a test can say a field was not found.
 const parse = (input: string, ignore: Parameters<typeof parseQuickAdd>[2] = []) => ({
 	due: undefined,
+	time: undefined,
 	priority: undefined,
 	repeat: undefined,
 	...parseQuickAdd(input, TODAY, ignore),
@@ -90,6 +91,23 @@ describe('parseQuickAdd', () => {
 
 	it('keeps the words when they are the whole todo', () => {
 		expect(parse('tomorrow')).toMatchObject({ text: 'tomorrow', due: '2026-12-16' });
+	});
+
+	it('reads times in 12- and 24-hour form, with or without "at"', () => {
+		expect(parse('Dentist fri at 3pm')).toMatchObject({ text: 'Dentist', due: '2026-12-18', time: '15:00', found: { time: 'at 3pm', due: 'fri' } });
+		expect(parse('Call 9:30 am tomorrow')).toMatchObject({ text: 'Call', due: '2026-12-16', time: '09:30' });
+		expect(parse('Lunch at noon')).toMatchObject({ text: 'Lunch', time: '12:00', due: undefined });
+		expect(parse('Standup 12am')).toMatchObject({ time: '00:00' });
+		expect(parse('Train 17:45')).toMatchObject({ text: 'Train', time: '17:45' });
+		expect(parse('Meet at 11 p.m.')).toMatchObject({ text: 'Meet', time: '23:00' });
+		expect(parse('Pay rent tomorrow at 9am !high')).toMatchObject({ text: 'Pay rent', due: '2026-12-16', time: '09:00', priority: 'high' });
+	});
+
+	it('leaves numbers that are not times alone', () => {
+		expect(parse('Buy 3 apples')).toMatchObject({ time: undefined, text: 'Buy 3 apples' });
+		expect(parse('Read 24:10 notes')).toMatchObject({ time: undefined });
+		expect(parse('Score 13pm')).toMatchObject({ time: undefined });
+		expect(parse('Dentist at 3pm', ['time'])).toMatchObject({ time: undefined, text: 'Dentist at 3pm' });
 	});
 
 	it('tidies punctuation left behind', () => {

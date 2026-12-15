@@ -56,6 +56,12 @@ describe('mergeTodos', () => {
 		expect(texts(mergeTodos([a], [{ ...a, text: 'mine' }], [{ ...a, text: 'theirs' }]))).toEqual(['mine']);
 	});
 
+	it('drops a time set on one side when the other side cleared the date', () => {
+		const base = todo('t', { due: '2026-12-15' });
+		const [merged] = mergeTodos([base], [{ ...base, time: '09:00' }], [{ ...base, due: null }]);
+		expect(merged).toMatchObject({ due: null, time: null });
+	});
+
 	it('treats tags with the same values as unchanged', () => {
 		const tagged = { ...a, tags: ['x', 'y'] };
 		const merged = mergeTodos([tagged], [{ ...tagged, tags: ['x', 'y'] }], [{ ...tagged, tags: ['z'] }]);

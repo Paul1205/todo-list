@@ -59,6 +59,28 @@ jobs:
             test-results/
           retention-days: 7
 
+  edge-function:
+    name: Reminders edge function (Deno)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runtime Supabase runs functions on; fetched from Deno's GitHub releases at a fixed
+      # version, so no third-party action to pin.
+      - name: Install Deno
+        run: |
+          curl -fsSL -o deno.zip https://github.com/denoland/deno/releases/download/v2.5.6/deno-x86_64-unknown-linux-gnu.zip
+          unzip -q deno.zip -d "$RUNNER_TEMP/deno" && rm deno.zip
+          echo "$RUNNER_TEMP/deno" >> "$GITHUB_PATH"
+      - name: Type-check and test
+        working-directory: supabase/functions/send-reminders
+        # Runs the function against a fake Supabase API and a local push service with a
+        # self-signed certificate, and decrypts what it sends.
+        run: |
+          deno check --no-lock --node-modules-dir=none index.ts handler.test.ts
+          deno test --no-lock --node-modules-dir=none --allow-net --allow-env --allow-run=openssl \
+            --allow-read --allow-write --unsafely-ignore-certificate-errors=localhost
+
   database:
     name: Supabase schema and security rules
     runs-on: ubuntu-latest

@@ -1,5 +1,5 @@
 import { memo, useId, useState, type Ref, type SubmitEvent } from 'react';
-import { describeDue, dateFromISO } from './dates';
+import { describeDue, dateFromISO, formatTime } from './dates';
 import { Icon, type IconName } from './icons';
 import { parseQuickAdd, type QuickKind } from './quick-add';
 import { TodoFieldsInputs } from './todo-fields';
@@ -12,13 +12,14 @@ interface TodoFormProps {
 	inputRef?: Ref<HTMLInputElement>;
 }
 
-const KIND_NAMES: Record<QuickKind, string> = { due: 'due date', priority: 'priority', repeat: 'repeat' };
-const KIND_ICONS: Record<QuickKind, IconName> = { due: 'calendar', priority: 'flag', repeat: 'repeat' };
+const KIND_NAMES: Record<QuickKind, string> = { due: 'due date', time: 'time', priority: 'priority', repeat: 'repeat' };
+const KIND_ICONS: Record<QuickKind, IconName> = { due: 'calendar', time: 'clock', priority: 'flag', repeat: 'repeat' };
 
 export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: TodoFormProps) {
 	const [value, setValue] = useState('');
 	const [priority, setPriority] = useState<Priority>('none');
 	const [due, setDue] = useState<string | null>(null);
+	const [time, setTime] = useState<string | null>(null);
 	const [repeat, setRepeat] = useState<Repeat>('none');
 	// Findings the person dismissed: their words stay in the text.
 	const [ignored, setIgnored] = useState<QuickKind[]>([]);
@@ -29,6 +30,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 	const now = dateFromISO(today);
 	const chips: { kind: QuickKind; label: string }[] = [];
 	if (parsed.due) chips.push({ kind: 'due', label: `Due ${describeDue(parsed.due, now).label}` });
+	if (parsed.time) chips.push({ kind: 'time', label: `At ${formatTime(parsed.time)}${parsed.due ?? due ? '' : ' today'}` });
 	if (parsed.priority) chips.push({ kind: 'priority', label: `${PRIORITY_LABELS[parsed.priority]} priority` });
 	if (parsed.repeat) chips.push({ kind: 'repeat', label: REPEAT_LABELS[parsed.repeat] });
 
@@ -36,6 +38,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 		setValue('');
 		setPriority('none');
 		setDue(null);
+		setTime(null);
 		setRepeat('none');
 		setIgnored([]);
 	};
@@ -49,7 +52,9 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 			text: parsed.text,
 			tags: parsed.tags,
 			priority: parsed.priority ?? priority,
-			due: parsed.due ?? due,
+			// A time with no date is for today.
+			due: parsed.due ?? due ?? (parsed.time ? today : null),
+			time: parsed.time ?? time,
 			repeat: parsed.repeat ?? repeat,
 		});
 		reset();
@@ -94,8 +99,8 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 				))}
 			</div>
 			<div className="TodoForm-fields">
-				<TodoFieldsInputs priority={priority} setPriority={setPriority} due={due} setDue={setDue} repeat={repeat} setRepeat={setRepeat} />
-				<span className="TodoForm-hint" id={hintId}>Type #tags, dates like “fri” or “dec 24”, and !high</span>
+				<TodoFieldsInputs priority={priority} setPriority={setPriority} due={due} setDue={setDue} time={time} setTime={setTime} repeat={repeat} setRepeat={setRepeat} />
+				<span className="TodoForm-hint" id={hintId}>Type #tags, dates like “fri” or “dec 24”, times like “3pm”, and !high</span>
 			</div>
 		</form>
 	);

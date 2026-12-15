@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { CloudBackend, CloudUser, RemoteList } from './cloud';
 import { toSaved, toTodos, type Todo } from './todos';
+import type { PushDevice } from './push';
 
 /** An in-memory stand-in for the Supabase project, shared by any number of fake devices. */
 export class FakeServer {
@@ -97,6 +98,9 @@ export function fakeBackend(server: FakeServer, user: CloudUser | null = ALICE) 
 		load: vi.fn<(userId: string) => Promise<RemoteList>>(() => Promise.resolve().then(() => server.load())),
 		save: vi.fn((expected: number, todos: Todo[]) => Promise.resolve().then(() => server.save(expected, todos))),
 		subscribe: (_userId: string, onChange: () => void) => server.subscribe(onChange),
+		pushKey: vi.fn<() => Promise<string | null>>(() => Promise.resolve(null)),
+		savePushDevice: vi.fn<(device: PushDevice) => Promise<void>>(() => Promise.resolve()),
+		deletePushDevice: vi.fn<(endpoint: string) => Promise<void>>(() => Promise.resolve()),
 	} satisfies CloudBackend;
 	return Object.assign(backend, { setUser });
 }

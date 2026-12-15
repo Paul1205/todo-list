@@ -140,7 +140,48 @@ test('adds a todo from typed words and moves an overdue one to today', async ({ 
 	await expect(row.locator('.TodoMeta')).toContainText('Tomorrow');
 	await expect(row.locator('.TodoMeta')).toContainText('#family');
 
+	// A time, typed or picked.
+	await page.getByLabel('New todo').fill('Dentist tomorrow at 3pm');
+	await expect(page.locator('.QuickChip', { hasText: 'At 3:00 PM' })).toBeVisible();
+	await page.getByLabel('New todo').press('Enter');
+	const dentist = page.locator('.TodoItem', { hasText: 'Dentist' });
+	await expect(dentist.locator('.TodoMeta')).toContainText('Tomorrow, 3:00 PM');
+	expect((await savedTodos(page)).find((todo) => todo.text === 'Dentist')).toMatchObject({ due: isoDay(1), time: '15:00' });
+	await dentist.hover();
+	await dentist.getByRole('button', { name: 'Edit "Dentist"' }).click();
+	await page.getByLabel('Due time').fill('16:45');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(dentist.locator('.TodoMeta')).toContainText('Tomorrow, 4:45 PM');
+
 	await page.getByRole('button', { name: 'Move "Write quarterly report" to today' }).click();
 	await expect(page.locator('.TodoItem', { hasText: 'Write quarterly report' }).locator('.TodoMeta')).toContainText('Today');
 	expect((await savedTodos(page)).find((todo) => todo.id === 'a')?.due).toBe(isoDay(0));
+});
+
+test('shows a reminder pushed to the service worker', async ({ page, context }, testInfo) => {
+	test.skip(testInfo.project.name !== 'chromium', 'Pushes through the Chrome DevTools Protocol');
+	await context.grantPermissions(['notifications']);
+	await page.goto('./');
+	await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+
+	// Deliver a push message as the push service would, without one.
+	const cdp = await context.newCDPSession(page);
+	const registration = new Promise<{ registrationId: string; scopeURL: string }>((resolve) => {
+		cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+			const found = registrations.find((entry) => entry.scopeURL.endsWith('/todo-list/') && !entry.isDeleted);
+			if (found) resolve(found);
+		});
+	});
+	await cdp.send('ServiceWorker.enable');
+	const { registrationId, scopeURL } = await registration;
+	await cdp.send('ServiceWorker.deliverPushMessage', {
+		origin: new URL(scopeURL).origin,
+		registrationId,
+		data: JSON.stringify({ title: 'Dentist', body: 'Due now', tag: 'todo-a' }),
+	});
+
+	await expect.poll(() => page.evaluate(async () => {
+		const notifications = await (await navigator.serviceWorker.ready).getNotifications();
+		return notifications.map(({ title, body, tag }) => ({ title, body, tag }));
+	})).toEqual([{ title: 'Dentist', body: 'Due now', tag: 'todo-a' }]);
 });

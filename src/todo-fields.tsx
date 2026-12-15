@@ -6,12 +6,15 @@ interface TodoFieldsProps {
 	setPriority: (priority: Priority) => void;
 	due: string | null;
 	setDue: (due: string | null) => void;
+	/** HH:MM or null. The time picker shows once there is a due date. */
+	time: string | null;
+	setTime: (time: string | null) => void;
 	repeat: Repeat;
 	setRepeat: (repeat: Repeat) => void;
 }
 
 /** The priority, due-date and repeat pickers shared by the new-todo form and the edit form. */
-export function TodoFieldsInputs({ priority, setPriority, due, setDue, repeat, setRepeat }: TodoFieldsProps) {
+export function TodoFieldsInputs({ priority, setPriority, due, setDue, time, setTime, repeat, setRepeat }: TodoFieldsProps) {
 	return (
 		<>
 			<label className={`Field Field--priority-${priority}`}>
@@ -45,6 +48,25 @@ export function TodoFieldsInputs({ priority, setPriority, due, setDue, repeat, s
 					}}
 				/>
 			</label>
+			{due && (
+				<label className={`Field Field--time${time ? ' hasValue' : ''}`}>
+					<Icon name="clock" width={15} height={15} />
+					{!time && <span className="Field-placeholder" aria-hidden="true">Time</span>}
+					<input
+						aria-label="Due time"
+						type="time"
+						value={time ?? ''}
+						onChange={(event) => { setTime(event.target.value || null); }}
+						onClick={(event) => {
+							try {
+								event.currentTarget.showPicker();
+							} catch {
+								// Not supported, or not allowed here: typing the time still works.
+							}
+						}}
+					/>
+				</label>
+			)}
 			<label className={`Field Field--repeat${repeat === 'none' ? '' : ' hasValue'}`}>
 				<Icon name="repeat" width={15} height={15} />
 				<select

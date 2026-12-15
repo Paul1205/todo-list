@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "web-push": "npm:web-push@3.6.7",
+    "@types/web-push": "npm:@types/web-push@3.6.4",
+    "http_ece": "npm:http_ece@1.2.0"
+  }
+}

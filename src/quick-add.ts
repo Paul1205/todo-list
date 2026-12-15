@@ -4,17 +4,19 @@ import { extractHashtags, type Priority, type Repeat } from './todos';
 /**
  * Reads a due date, a priority and a repeat out of a new todo's text, the way people type them:
  * "Pay rent fri !high", "Call mom tomorrow", "Standup every weekday" (not understood: left as is),
- * "Water plants every monday". English only. What it finds is shown before the todo is added,
+ * "Water plants every monday", "Dentist fri at 3pm". English only. What it finds is shown before the todo is added,
  * and each finding can be dismissed, so a word that only looks like a date is easy to keep.
  */
 
-export type QuickKind = 'due' | 'priority' | 'repeat';
+export type QuickKind = 'due' | 'time' | 'priority' | 'repeat';
 
 export interface QuickAdd {
 	/** The text with the recognised phrases and #tags taken out. */
 	text: string;
 	tags: string[];
 	due?: string;
+	/** HH:MM, 24-hour. Typed without a date, it is for today (the form decides that). */
+	time?: string;
 	priority?: Priority;
 	repeat?: Repeat;
 	/** The words each finding came from, for showing them. */
@@ -87,7 +89,7 @@ function monthDay(today: string, month: number, day: number, year?: number): str
 interface Rule {
 	kind: QuickKind;
 	pattern: RegExp;
-	read: (match: RegExpExecArray, today: string) => Partial<Pick<QuickAdd, 'due' | 'priority' | 'repeat'>> | null;
+	read: (match: RegExpExecArray, today: string) => Partial<Pick<QuickAdd, 'due' | 'time' | 'priority' | 'repeat'>> | null;
 }
 
 /** Wraps a phrase so it only matches as whole words. */
@@ -95,7 +97,33 @@ function words(source: string): RegExp {
 	return new RegExp(String.raw`(?:^|\s)(${source})(?=\s|$|[.,;!?])`, 'i');
 }
 
+function clock(hours: number, minutes: number): string {
+	return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
 const RULES: Rule[] = [
+	{
+		kind: 'time',
+		// "3pm", "at 3:30 pm", "11 a.m."
+		pattern: words(String.raw`(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s?([ap])\.?m\.?`),
+		read: (match) => {
+			const hour = Number(match[2]);
+			if (hour < 1 || hour > 12) return null;
+			const pm = (match[4] ?? '').toLowerCase() === 'p';
+			return { time: clock((hour % 12) + (pm ? 12 : 0), Number(match[3] ?? 0)) };
+		},
+	},
+	{
+		kind: 'time',
+		// "15:30", "at 9:00"
+		pattern: words(String.raw`(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)`),
+		read: (match) => ({ time: clock(Number(match[2]), Number(match[3])) }),
+	},
+	{
+		kind: 'time',
+		pattern: words(String.raw`(?:at\s+)?noon`),
+		read: () => ({ time: '12:00' }),
+	},
 	{
 		kind: 'priority',
 		pattern: words(String.raw`!(high|medium|med|low)`),
@@ -198,13 +226,15 @@ export function parseQuickAdd(input: string, today = todayISO(), ignore: readonl
 		const phrase = match[1] ?? '';
 		result.found[rule.kind] = phrase.trim();
 		if (value.priority) result.priority = value.priority;
+		if (value.time) result.time = value.time;
 		if (value.repeat) result.repeat = value.repeat;
 		if (value.due && rule.kind === 'repeat') repeatDue = value.due;
 		else if (value.due) result.due = value.due;
 		// The match may start with the space before the phrase; take out the phrase itself.
 		const start = match.index + match[0].length - phrase.length;
 		text = `${text.slice(0, start)} ${text.slice(start + phrase.length)}`;
-		text = text.replace(/\s+/g, ' ').replace(/\s+([.,;!?])/g, '$1').trim();
+		// Punctuation left hanging joins the word before it; "!high" and the like are left alone.
+		text = text.replace(/\s+/g, ' ').replace(/\s+([.,;!?])(?=\s|$)/g, '$1').trim();
 	}
 	if (result.due === undefined && repeatDue !== undefined && !ignore.includes('due')) result.due = repeatDue;
 	// A todo never ends up with no text: "tomorrow" on its own stays a todo called "tomorrow".

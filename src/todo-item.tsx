@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { addInterval, dateFromISO, describeDue } from './dates';
+import { addInterval, dateFromISO, describeDue, formatTime } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
 import { COMPLETED, MAX_NOTES_LENGTH, MAX_SUBTASKS, MAX_SUBTASK_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Subtask, type Todo, type TodoFields } from './todos';
 
@@ -62,10 +62,11 @@ export const TodoItem = memo(function TodoItem({
 	offset,
 	isDragging,
 }: TodoItemProps) {
-	const { id, status, text, isEditable, priority, due, notes, tags, repeat, subtasks } = todo;
+	const { id, status, text, isEditable, priority, due, time, notes, tags, repeat, subtasks } = todo;
 	const [draft, setDraft] = useState(text);
 	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
 	const [draftDue, setDraftDue] = useState(due);
+	const [draftTime, setDraftTime] = useState(time);
 	const [draftNotes, setDraftNotes] = useState(notes);
 	const [draftTags, setDraftTags] = useState(tags.join(' '));
 	const [draftRepeat, setDraftRepeat] = useState<Repeat>(repeat);
@@ -95,6 +96,7 @@ export const TodoItem = memo(function TodoItem({
 		setDraft(text);
 		setDraftPriority(priority);
 		setDraftDue(due);
+		setDraftTime(time);
 		setDraftNotes(notes);
 		setDraftTags(tags.join(' '));
 		setDraftRepeat(repeat);
@@ -112,6 +114,7 @@ export const TodoItem = memo(function TodoItem({
 			text: trimmed,
 			priority: draftPriority,
 			due: draftDue,
+			time: draftTime,
 			notes: draftNotes.trim(),
 			tags: parseTagInput(draftTags),
 			repeat: draftRepeat,
@@ -258,6 +261,8 @@ export const TodoItem = memo(function TodoItem({
 							setPriority={setDraftPriority}
 							due={draftDue}
 							setDue={setDraftDue}
+							time={draftTime}
+							setTime={setDraftTime}
 							repeat={draftRepeat}
 							setRepeat={setDraftRepeat}
 						/>
@@ -274,7 +279,8 @@ export const TodoItem = memo(function TodoItem({
 	const completed = status === COMPLETED;
 	const stepsDone = subtasks.filter((step) => step.done).length;
 	const overdue = !completed && due !== null && due < today;
-	const dueInfo = due ? describeDue(due, dateFromISO(today)) : null;
+	const dueDay = due ? describeDue(due, dateFromISO(today)) : null;
+	const dueInfo = dueDay && time ? { ...dueDay, label: `${dueDay.label}, ${formatTime(time)}` } : dueDay;
 	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0 || subtasks.length > 0;
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,

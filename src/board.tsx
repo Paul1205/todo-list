@@ -251,9 +251,9 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const focusNewTodo = useCallback(() => { newTodoRef.current?.focus(); }, []);
 	const dismissUndo = useCallback(() => { setUndo(null); }, []);
 
-	const reminders = useReminders(todos, today);
 	const storage = usePersistentStorage(todos.length > 0);
 	const sync = useCloudSync(cloud, todos, dispatch);
+	const reminders = useReminders(todos, today, { backend: cloud, userId: sync.user === undefined ? undefined : sync.user?.id ?? null });
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;

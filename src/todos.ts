@@ -51,6 +51,8 @@ export interface TodoFields {
 	priority: Priority;
 	/** Local calendar date as YYYY-MM-DD, or null for no due date. */
 	due: string | null;
+	/** Local time of day as HH:MM (24-hour), or null for none. Only set when `due` is. */
+	time: string | null;
 	/** Free-form details, '' for none. */
 	notes: string;
 	/** Normalised tags (see normalizeTag), without the leading #. */
@@ -61,7 +63,7 @@ export interface TodoFields {
 	subtasks: Subtask[];
 }
 
-export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, notes: '', tags: [], repeat: 'none', subtasks: [] };
+export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, time: null, notes: '', tags: [], repeat: 'none', subtasks: [] };
 
 export const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
@@ -217,7 +219,13 @@ const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2, no
 
 /** Earliest first; no due date last. */
 function byDue(a: Todo, b: Todo): number {
-	if (a.due === b.due) return 0;
+	if (a.due === b.due) {
+		// On the same day, todos with a time come first, earliest first.
+		if (a.time === b.time) return 0;
+		if (a.time === null) return 1;
+		if (b.time === null) return -1;
+		return a.time < b.time ? -1 : 1;
+	}
 	if (a.due === null) return 1;
 	if (b.due === null) return -1;
 	return a.due < b.due ? -1 : 1;
@@ -295,7 +303,8 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 		case 'reschedule':
 			return todos.map((todo) => {
 				const due = Object.hasOwn(action.dues, todo.id) ? action.dues[todo.id] : undefined;
-				return due === undefined || due === todo.due ? todo : { ...todo, due };
+				if (due === undefined || due === todo.due) return todo;
+				return { ...todo, due, time: due === null ? null : todo.time };
 			});
 		case 'toggleSubtask':
 			return todos.map((todo) =>
@@ -362,6 +371,7 @@ function fieldsOf(fields: TodoFields): TodoFields {
 		text: fields.text,
 		priority: fields.priority,
 		due: fields.due,
+		time: fields.due !== null && fields.time !== null && TIME.test(fields.time) ? fields.time : null,
 		notes: fields.notes,
 		tags: cleanTags(fields.tags),
 		repeat: fields.repeat,
@@ -387,6 +397,7 @@ export function cleanSubtasks(raw: readonly unknown[]): Subtask[] {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function isPriority(value: unknown): value is Priority {
 	return PRIORITIES.includes(value as Priority);
@@ -398,12 +409,14 @@ export function toTodo(value: unknown): Todo | null {
 	const todo = value as Record<string, unknown>;
 	if (typeof todo.id !== 'string' || typeof todo.text !== 'string') return null;
 	if (todo.status !== ACTIVE && todo.status !== COMPLETED) return null;
+	const due = typeof todo.due === 'string' && DATE.test(todo.due) ? todo.due : null;
 	return {
 		id: todo.id,
 		text: todo.text,
 		status: todo.status,
 		priority: isPriority(todo.priority) ? todo.priority : 'none',
-		due: typeof todo.due === 'string' && DATE.test(todo.due) ? todo.due : null,
+		due,
+		time: due !== null && typeof todo.time === 'string' && TIME.test(todo.time) ? todo.time : null,
 		notes: typeof todo.notes === 'string' ? todo.notes.slice(0, MAX_NOTES_LENGTH) : '',
 		tags: Array.isArray(todo.tags) ? cleanTags(todo.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
 		repeat: isRepeat(todo.repeat) ? todo.repeat : 'none',
@@ -439,13 +452,14 @@ export function parseTodos(raw: string | null): Todo[] {
  * A todo as saved: edit mode is per-tab UI state, so it is left out, and so are fields at their
  * defaults, so lists that do not use a feature save exactly as they did before it existed.
  */
-export function toSaved({ id, text, status, priority, due, notes, tags, repeat, subtasks }: Todo): Record<string, unknown> {
+export function toSaved({ id, text, status, priority, due, time, notes, tags, repeat, subtasks }: Todo): Record<string, unknown> {
 	return {
 		id,
 		text,
 		status,
 		...(priority === 'none' ? {} : { priority }),
 		...(due === null ? {} : { due }),
+		...(time === null ? {} : { time }),
 		...(notes === '' ? {} : { notes }),
 		...(tags.length === 0 ? {} : { tags }),
 		...(repeat === 'none' ? {} : { repeat }),

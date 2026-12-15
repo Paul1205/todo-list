@@ -4,9 +4,9 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 
 ![Light and dark themes](docs/screenshots/light.png)
 
-- Priorities (low, medium, high) and due dates, shown as chips; overdue todos are flagged and can be
+- Priorities (low, medium, high) and due dates with an optional time, shown as chips; overdue todos are flagged and can be
   moved to today or tomorrow in one tap.
-- Type it all in the new todo: `Pay rent fri !high #home`, `Call mom tomorrow`, `Water plants every
+- Type it all in the new todo: `Pay rent fri !high #home`, `Dentist tomorrow at 3pm`, `Call mom tomorrow`, `Water plants every
   monday`, `Trip dec 24`, `Renew in 2 weeks`. What was understood shows as chips before you add it;
   remove a chip to keep those words as text.
 - Today view: everything due today or overdue, overdue first, with "Move all to today".
@@ -24,9 +24,10 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.
 - Works offline and installs as an app; a new version waits until you choose to reload.
-- Backup & reminders (the menu at the top right): export the list as JSON and import it back, and an optional
-  once-a-day notification for tasks due today. Browsers only run the app while it is open, so the
-  reminder comes when you open it (or at midnight if it is left open).
+- Backup & reminders (the menu at the top right): export the list as JSON and import it back, and
+  optional reminders: a summary of what is due once a day, and a notification at each todo's time.
+  On their own, browsers only run the app while it is open, so that is when they come; with sync
+  and the reminders function set up (below), they come while it is closed too.
 - Sync (optional): sign in with your email to keep the list in your account and on every device.
   Works offline; changes made on two devices at once are merged, not overwritten.
 
@@ -109,3 +110,40 @@ Good to know:
 - Tabs take turns to sync (Web Locks), and each sync writes the device's list and its record of
   what the server has together, so a tab or a crash cannot leave them out of step.
 - `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.
+
+## Reminders while the app is closed (optional)
+
+Browsers only run a web app while it is open. For reminders at other times, a server has to send
+them through the browser's push service (Web Push). With sync set up, the Supabase project can do
+that: a small function, `supabase/functions/send-reminders`, runs every minute, and sends each
+device that turned reminders on its morning summary (at 9:00 its local time, when something is
+due or overdue) and a notification at each todo's time. That is about 45,000 function calls a
+month, well within Supabase's free plan.
+
+1. Run [`supabase/schema.sql`](supabase/schema.sql) again in the **SQL Editor** (it adds the
+   `push_subscriptions` table and the functions that fill it).
+2. Create an access token at **supabase.com → Account → Access Tokens**, and add it to this
+   repository under **Settings → Secrets and variables → Actions → Secrets** as
+   `SUPABASE_ACCESS_TOKEN`.
+3. Run **Actions → Deploy reminders function → Run workflow**. The first run creates the VAPID
+   keys that sign the reminders and keeps them in Supabase (**Edge Functions → Secrets**); later runs
+   keep them.
+4. Open [`supabase/reminders.sql`](supabase/reminders.sql), replace `YOUR-PROJECT-REF` with your
+   project's ref, and run it in the **SQL Editor**. It schedules the function every minute with
+   pg_cron.
+5. In the app, sign in to sync, open the menu and turn on **Remind me about due tasks**. The text
+   under it says when this device gets reminders while the app is closed.
+
+Good to know:
+
+- Each device subscribes on its own and uses its own time zone. Turning reminders off, or signing
+  out, stops them for that device; deleting the account stops them everywhere.
+- iPhone and iPad only allow it for the installed app: add it to the Home Screen first (iOS 16.4+).
+- A reminder for a todo's time goes out within a minute of it. One missed by more than six hours
+  (say, the schedule was off) is skipped rather than sent late. More than three due at once arrive
+  as one notification.
+- While a device gets push reminders, it does not also remind on its own, so nothing comes twice.
+- Push services only see encrypted messages; the function reads the list with the service role,
+  which only exists inside Supabase.
+- `deno test` in `supabase/functions/send-reminders` runs the function against a fake Supabase and
+  a local push service (CI does too; see `.github/workflows/ci.yml` for the flags).

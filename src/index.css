@@ -491,11 +491,13 @@ input::placeholder {
 
 /* An empty date field shows "Due date"; the (invisible) input still covers the pill, so a click
    opens the picker, and it reappears as soon as it has focus. */
-.Field--date:not(.hasValue):not(:focus-within) .Field-placeholder {
+.Field--date:not(.hasValue):not(:focus-within) .Field-placeholder,
+.Field--time:not(.hasValue):not(:focus-within) .Field-placeholder {
 	display: inline;
 }
 
-.Field--date:not(.hasValue):not(:focus-within) input {
+.Field--date:not(.hasValue):not(:focus-within) input,
+.Field--time:not(.hasValue):not(:focus-within) input {
 	position: absolute;
 	inset: 0;
 	width: 100%;
