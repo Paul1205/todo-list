@@ -18,9 +18,11 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 - Backup & reminders (below the list): export the list as JSON and import it back, and an optional
   once-a-day notification for tasks due today. Browsers only run the app while it is open, so the
   reminder comes when you open it (or at midnight if it is left open).
+- Sync (optional): sign in with your email to keep the list in your account and on every device.
+  Works offline; changes made on two devices at once are merged, not overwritten.
 
-Your todos live only in this browser. The app asks the browser not to clear them, but export a
-backup now and then.
+Without sync, your todos live only in this browser. The app asks the browser not to clear them,
+but export a backup now and then.
 
 Live at **https://paul1205.github.io/todo-list/**, deployed by GitHub Actions on every push to `master` (`.github/workflows/deploy.yml`).
 
@@ -46,3 +48,43 @@ GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249). Remove it once `workbox-build` depend
 The end-to-end tests build the app, serve it under `/todo-list/` like GitHub Pages, and run on a
 desktop and a phone profile. Run `npx playwright install chromium` once first.
 App icons in `public/` are rendered from `public/favicon.svg` by `node scripts/generate-icons.mjs`.
+
+## Sync across devices (optional)
+
+Sync uses a [Supabase](https://supabase.com) project (the free plan is enough). Without one the app
+works as before, entirely in the browser, and leaves the Supabase library out of the build.
+
+1. Create a project at supabase.com.
+2. In **SQL Editor**, run [`supabase/schema.sql`](supabase/schema.sql). It creates the `todo_lists`
+   table, the row level security rules that keep each user's list private, and the
+   `save_todo_list` function the app saves through. Running it again is safe.
+3. In **Authentication → URL Configuration**, set the Site URL to
+   `https://paul1205.github.io/todo-list/` and add it under Redirect URLs (add
+   `http://localhost:5173/` too for `npm run dev`).
+4. In **Authentication → Emails → Magic Link**, add `{{ .Token }}` to the template, for example
+   `<p>Or enter this code: {{ .Token }}</p>`. The installed app needs the code: links in the email
+   open in the browser, not in the app.
+5. In **Project Settings → API Keys**, copy the project URL and the `anon` (or publishable) key.
+   Both are meant to be public; never use the `service_role` or secret key here.
+6. In this repository, under **Settings → Secrets and variables → Actions → Variables**, add
+   `SUPABASE_URL` and `SUPABASE_ANON_KEY`, then run **Actions → Deploy to GitHub Pages → Run
+   workflow**. For local development, put the same values in `.env.local` as `VITE_SUPABASE_URL`
+   and `VITE_SUPABASE_ANON_KEY`.
+
+Good to know:
+
+- Supabase's built-in email sender is for testing: it sends only to members of your Supabase
+  organization, a few emails an hour. To let other people sign in, set up custom SMTP under
+  **Authentication → Emails**.
+- To keep the app to yourself, sign in once, then turn off **Allow new users to sign up** under
+  **Authentication → Sign In / Providers**.
+- How it works: the list on the device stays the one the app uses, so it works offline. When
+  signed in, changes are sent a moment after you make them, and the account's list is merged in
+  on sign-in, on returning to the app, when back online and when another device saves (via
+  Supabase Realtime). The merge is per todo and per field, so edits on two devices both survive;
+  if both changed the same field, the last device to sync wins it. Each save names the revision it
+  started from, and the database refuses a save if another device got there first, so nothing is
+  silently overwritten.
+- Signing in adds the device's todos to the account. Signing out saves first, then removes the
+  list from the device.
+- `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.

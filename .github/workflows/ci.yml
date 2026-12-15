@@ -58,3 +58,24 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  database:
+    name: Supabase schema and security rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Ubuntu runners come with PostgreSQL installed but stopped; install it if an image ever
+      # stops including it. No container image to pull or pin.
+      - name: Start PostgreSQL
+        run: |
+          if ! command -v pg_ctlcluster >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y postgresql
+          fi
+          sudo systemctl start postgresql.service
+          sudo -u postgres createuser --superuser "$USER"
+      # Applies supabase/schema.sql twice to a stand-in for a Supabase project, then checks that
+      # each user can only read and save their own list.
+      - run: supabase/tests/run.sh
+        env:
+          PGHOST: /var/run/postgresql

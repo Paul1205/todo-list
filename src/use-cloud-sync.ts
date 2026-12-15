@@ -1,0 +1,227 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
+import { clearBase, loadBase, saveBase, syncList, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
+import { sameTodos } from './merge';
+import type { Todo, TodoAction } from './todos';
+
+/** How long to wait after the last change before saving, so typing or dragging sends one request. */
+export const SYNC_DELAY_MS = 600;
+
+/** Written when a tab signs out, so the other tabs stop syncing at once. */
+export const SIGNED_OUT_KEY = 'todo-list.signed-out';
+
+export type SyncStatus =
+	/** Not signed in. */
+	| 'idle'
+	/** A change is waiting to be sent, or a request is out. */
+	| 'syncing'
+	| 'synced'
+	| 'offline'
+	| 'error';
+
+export interface CloudSync {
+	/** undefined while checking for a saved session. */
+	user: CloudUser | null | undefined;
+	status: SyncStatus;
+	/** Why the last sync failed, when status is 'error'. */
+	error: string | null;
+	sendSignInEmail: (email: string) => Promise<void>;
+	verifyCode: (email: string, code: string) => Promise<void>;
+	/** Saves pending changes, signs out and clears the list from this device. Throws if it cannot save. */
+	signOut: () => Promise<void>;
+	syncNow: () => void;
+}
+
+function messageOf(error: unknown): string {
+	return error instanceof Error && error.message ? error.message : 'Something went wrong.';
+}
+
+/**
+ * Keeps the list in step with the signed-in user's list on the server. The list on this device
+ * stays the one the app works with, so everything still works offline; changes are merged both
+ * ways whenever there is a connection.
+ */
+export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispatch: Dispatch<TodoAction>): CloudSync {
+	const [user, setUser] = useState<CloudUser | null | undefined>(backend ? undefined : null);
+	const [status, setStatus] = useState<SyncStatus>('idle');
+	const [error, setError] = useState<string | null>(null);
+
+	const todosRef = useRef(todos);
+	useLayoutEffect(() => {
+		todosRef.current = todos;
+	}, [todos]);
+	const userRef = useRef<CloudUser | null>(null);
+	useLayoutEffect(() => {
+		userRef.current = user ?? null;
+	}, [user]);
+	/** The list this tab and the server last agreed on, or null before the first sync. */
+	const agreed = useRef<Todo[] | null>(null);
+	/** The same, for rendering, with whose list it is. */
+	const [agreedList, setAgreedList] = useState<{ userId: string; todos: Todo[] } | null>(null);
+	const running = useRef<Promise<boolean> | null>(null);
+	const again = useRef(false);
+
+	const syncOnce = useCallback(async (userId: string) => {
+		if (!backend) return;
+		const mine = todosRef.current;
+		const result = await withSyncLock(async () => {
+			const synced = await syncList(backend, userId, mine, loadBase(userId));
+			// Signed out while the request was out: do not bring the list back.
+			if (userRef.current?.id === userId) saveBase(userId, synced.todos);
+			return synced;
+		});
+		if (userRef.current?.id !== userId) return;
+		agreed.current = result.todos;
+		setAgreedList({ userId, todos: result.todos });
+		if (!sameTodos(result.todos, mine)) dispatch({ type: 'merge', base: mine, todos: result.todos });
+	}, [backend, dispatch]);
+
+	/** Syncs now, or once more after the sync in progress. Resolves to whether it worked. */
+	const sync = useCallback((): Promise<boolean> => {
+		const userId = userRef.current?.id;
+		if (!backend || !userId) return Promise.resolve(false);
+		if (running.current) {
+			again.current = true;
+			return running.current;
+		}
+		setStatus('syncing');
+		again.current = false;
+		const takeAgain = () => {
+			const requested = again.current;
+			again.current = false;
+			return requested;
+		};
+		const run = async () => {
+			try {
+				do {
+					await syncOnce(userId);
+				} while (takeAgain());
+				setStatus('synced');
+				setError(null);
+				return true;
+			} catch (caught) {
+				if (navigator.onLine) {
+					setStatus('error');
+					setError(messageOf(caught));
+				} else {
+					setStatus('offline');
+					setError(null);
+				}
+				return false;
+			} finally {
+				running.current = null;
+			}
+		};
+		running.current = run();
+		return running.current;
+	}, [backend, syncOnce]);
+
+	// Who is signed in, now and as it changes (including a sign-in link opened in this tab).
+	useEffect(() => {
+		if (!backend) return;
+		let active = true;
+		backend.getUser().then(
+			(found) => { if (active) setUser(found); },
+			() => { if (active) setUser(null); },
+		);
+		const stop = backend.onUserChange((changed) => { setUser(changed); });
+		return () => {
+			active = false;
+			stop();
+		};
+	}, [backend]);
+
+	const userId = user?.id ?? null;
+
+	// While signed in: sync now, whenever the server's list changes, and on coming back online
+	// or back to the tab.
+	useEffect(() => {
+		agreed.current = null;
+		if (!backend || !userId) return;
+		void sync();
+		const stop = backend.subscribe(userId, () => { void sync(); });
+		const onOnline = () => { void sync(); };
+		const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
+		window.addEventListener('online', onOnline);
+		document.addEventListener('visibilitychange', onVisible);
+		return () => {
+			stop();
+			window.removeEventListener('online', onOnline);
+			document.removeEventListener('visibilitychange', onVisible);
+		};
+	}, [backend, userId, sync]);
+
+	// Send local changes shortly after they stop.
+	useEffect(() => {
+		if (!backend || !userId) return;
+		if (agreed.current && sameTodos(todos, agreed.current)) return;
+		const timer = window.setTimeout(() => {
+			if (agreed.current && sameTodos(todosRef.current, agreed.current)) return;
+			void sync();
+		}, SYNC_DELAY_MS);
+		return () => { window.clearTimeout(timer); };
+	}, [todos, backend, userId, sync]);
+
+	// Another tab signed this user out: stop syncing here too. That tab also cleared the list,
+	// which reaches this one through the usual storage event.
+	useEffect(() => {
+		const onStorage = (event: StorageEvent) => {
+			if (event.key !== SIGNED_OUT_KEY || event.newValue === null) return;
+			if (event.newValue === userRef.current?.id) {
+				userRef.current = null;
+				setUser(null);
+			}
+		};
+		window.addEventListener('storage', onStorage);
+		return () => { window.removeEventListener('storage', onStorage); };
+	}, []);
+
+	const sendSignInEmail = useCallback(async (email: string) => {
+		if (!backend) return;
+		await backend.sendSignInEmail(email);
+	}, [backend]);
+
+	const verifyCode = useCallback(async (email: string, code: string) => {
+		if (!backend) return;
+		await backend.verifyCode(email, code);
+		// Do not wait for the auth event: it can lag behind.
+		const signedIn = await backend.getUser();
+		if (signedIn) setUser(signedIn);
+	}, [backend]);
+
+	const signOut = useCallback(async () => {
+		const current = userRef.current;
+		if (!backend || !current) return;
+		if (!(await sync())) {
+			throw new Error('Your latest changes could not be saved, so you are still signed in. Check your connection and try again.');
+		}
+		await backend.signOut();
+		userRef.current = null;
+		clearBase(current.id);
+		try {
+			localStorage.setItem(SIGNED_OUT_KEY, current.id);
+			localStorage.removeItem(SIGNED_OUT_KEY);
+		} catch {
+			// Other tabs find out from the auth library instead.
+		}
+		// The list belongs to the account: do not leave it on a device someone else may use.
+		dispatch({ type: 'replace', todos: [] });
+		setUser(null);
+	}, [backend, sync, dispatch]);
+
+	const syncNow = useCallback(() => { void sync(); }, [sync]);
+
+	// A change waiting for its delay counts as syncing, so the status never says "saved" early.
+	const agreedHere = agreedList?.userId === userId ? agreedList.todos : null;
+	const pending = status === 'synced' && agreedHere !== null && !sameTodos(todos, agreedHere);
+	const shown: SyncStatus = userId === null ? 'idle' : pending ? 'syncing' : status;
+
+	return {
+		user,
+		status: shown,
+		error: shown === 'error' ? error : null,
+		sendSignInEmail,
+		verifyCode,
+		signOut,
+		syncNow,
+	};
+}

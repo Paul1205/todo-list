@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { Board } from './board';
+import { ALICE, FakeServer, fakeBackend } from './fake-cloud';
+import { ACTIVE, COMPLETED, EMPTY_FIELDS, STORAGE_KEY, toSaved, type Todo } from './todos';
+import { SIGNED_OUT_KEY } from './use-cloud-sync';
+
+function todo(id: string, overrides: Partial<Todo> = {}): Todo {
+	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, ...overrides };
+}
+
+function saveLocally(todos: Todo[]) {
+	localStorage.setItem(STORAGE_KEY, JSON.stringify(todos.map(toSaved)));
+}
+
+/** The todo texts on screen, in order. */
+function rows(): string[] {
+	return Array.from(document.querySelectorAll('.TodoItem')).map((row) => row.querySelector('.TodoText')?.textContent ?? '');
+}
+
+async function openSync(user: UserEvent) {
+	await user.click(await screen.findByText(/^Sync/));
+}
+
+async function addTodo(user: UserEvent, text: string) {
+	await user.type(screen.getByLabelText('New todo'), `${text}{Enter}`);
+}
+
+const WAIT = { timeout: 3000 };
+
+beforeEach(() => {
+	localStorage.clear();
+});
+afterEach(() => {
+	cleanup();
+	vi.restoreAllMocks();
+});
+
+describe('sync', () => {
+	it('is not offered when no Supabase project is set up', () => {
+		render(<Board />);
+		expect(screen.queryByText(/^Sync/)).not.toBeInTheDocument();
+	});
+
+	it('signs in with the emailed code and merges this device’s todos into the account', async () => {
+		const user = userEvent.setup();
+		saveLocally([todo('local', { text: 'On this device' })]);
+		const server = new FakeServer();
+		server.put([todo('remote', { text: 'In the account' })]);
+		const backend = fakeBackend(server, null);
+		render(<Board cloud={backend} />);
+
+		await openSync(user);
+		await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+		await user.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+		expect(backend.sendSignInEmail).toHaveBeenCalledWith('alice@example.com');
+
+		// A wrong code says so and lets you try again.
+		await user.type(screen.getByLabelText('Code from the email'), '000000');
+		await user.click(screen.getByRole('button', { name: 'Sign in' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('Token has expired or is invalid');
+
+		await user.clear(screen.getByLabelText('Code from the email'));
+		await user.type(screen.getByLabelText('Code from the email'), '123 456');
+		await user.click(screen.getByRole('button', { name: 'Sign in' }));
+		expect(backend.verifyCode).toHaveBeenLastCalledWith('alice@example.com', '123456');
+
+		await waitFor(() => { expect(server.texts()).toEqual(['In the account', 'On this device']); }, WAIT);
+		await waitFor(() => { expect(rows()).toEqual(['In the account', 'On this device']); }, WAIT);
+		expect(await screen.findByText('Signed in as', { exact: false })).toHaveTextContent('alice@example.com');
+		await waitFor(() => { expect(screen.getByText('All changes saved', { exact: false })).toBeInTheDocument(); }, WAIT);
+	});
+
+	it('rejects a code that is not digits before asking the server', async () => {
+		const user = userEvent.setup();
+		const backend = fakeBackend(new FakeServer(), null);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await user.type(screen.getByLabelText('Email'), 'alice@example.com{Enter}');
+		await user.type(screen.getByLabelText('Code from the email'), 'abc{Enter}');
+		expect(screen.getByRole('alert')).toHaveTextContent('6 digits');
+		expect(backend.verifyCode).not.toHaveBeenCalled();
+	});
+
+	it('saves changes to the account shortly after they are made', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		render(<Board cloud={fakeBackend(server)} />);
+		await openSync(user);
+		await addTodo(user, 'Buy milk');
+		await addTodo(user, 'Call mum');
+		await waitFor(() => { expect(server.texts()).toEqual(['Buy milk', 'Call mum']); }, WAIT);
+		await user.click(within(screen.getByText('Buy milk').closest('li') as HTMLElement).getByRole('checkbox'));
+		await waitFor(() => { expect(server.todos[0]?.status).toBe(COMPLETED); }, WAIT);
+		// Two quick adds were sent together, then the toggle.
+		expect(server.revision).toBeLessThanOrEqual(3);
+	});
+
+	it('shows changes made on another device', async () => {
+		const server = new FakeServer();
+		server.put([todo('a', { text: 'Old' })]);
+		render(<Board cloud={fakeBackend(server)} />);
+		await waitFor(() => { expect(rows()).toEqual(['Old']); }, WAIT);
+		act(() => { server.put([todo('a', { text: 'Renamed on phone' }), todo('b', { text: 'Added on phone' })]); });
+		await waitFor(() => { expect(rows()).toEqual(['Renamed on phone', 'Added on phone']); }, WAIT);
+	});
+
+	it('merges edits made on two devices at the same time', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const both = [todo('a', { text: 'A' }), todo('b', { text: 'B' })];
+		server.put(both);
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await waitFor(() => { expect(rows()).toEqual(['A', 'B']); }, WAIT);
+		await waitFor(() => { expect(backend.load).toHaveBeenCalled(); }, WAIT);
+
+		// The phone renames A just before this device's save lands (and its notification is lost).
+		server.beforeNextSave = () => {
+			server.revision += 1;
+			server.saved = [todo('a', { text: 'A from phone' }), todo('b', { text: 'B' })].map(toSaved);
+		};
+		await user.click(within(screen.getByText('B').closest('li') as HTMLElement).getByRole('checkbox'));
+
+		await waitFor(() => { expect(server.texts()).toEqual(['A from phone', 'B']); }, WAIT);
+		expect(server.todos[1]?.status).toBe(COMPLETED);
+		await waitFor(() => { expect(rows()).toEqual(['A from phone', 'B']); }, WAIT);
+	});
+
+	it('keeps working when a sync fails, and says why', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		render(<Board cloud={fakeBackend(server)} />);
+		await openSync(user);
+		await waitFor(() => { expect(screen.getByText('All changes saved', { exact: false })).toBeInTheDocument(); }, WAIT);
+
+		server.failure = 'Failed to fetch';
+		await addTodo(user, 'Written while broken');
+		await waitFor(() => { expect(screen.getByText('Could not sync. Failed to fetch')).toBeInTheDocument(); }, WAIT);
+		expect(rows()).toEqual(['Written while broken']);
+
+		server.failure = null;
+		await user.click(screen.getByRole('button', { name: 'Sync now' }));
+		await waitFor(() => { expect(server.texts()).toEqual(['Written while broken']); }, WAIT);
+		expect(screen.getByText('All changes saved', { exact: false })).toBeInTheDocument();
+	});
+
+	it('says it is offline rather than failing when there is no connection', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		server.failure = 'Failed to fetch';
+		vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+		render(<Board cloud={fakeBackend(server)} />);
+		await openSync(user);
+		await waitFor(() => { expect(screen.getByText(/^Offline\. Your changes are kept/)).toBeInTheDocument(); }, WAIT);
+		expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+	});
+
+	it('saves, then signs out and clears the list from this device', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await addTodo(user, 'Private');
+		await user.click(screen.getByRole('button', { name: 'Sign out' }));
+
+		await waitFor(() => { expect(backend.signOut).toHaveBeenCalled(); }, WAIT);
+		expect(server.texts()).toEqual(['Private']);
+		expect(rows()).toEqual([]);
+		expect(localStorage.getItem(STORAGE_KEY)).toBe('[]');
+		expect(screen.getByLabelText('Email')).toBeInTheDocument();
+	});
+
+	it('stays signed in, with the list, when the last changes cannot be saved', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await addTodo(user, 'Unsaved');
+		server.failure = 'Failed to fetch';
+		await user.click(screen.getByRole('button', { name: 'Sign out' }));
+
+		expect(await screen.findByRole('alert', {}, WAIT)).toHaveTextContent('could not be saved, so you are still signed in');
+		expect(backend.signOut).not.toHaveBeenCalled();
+		expect(rows()).toEqual(['Unsaved']);
+	});
+
+	it('stops syncing when another tab signs out', async () => {
+		const server = new FakeServer();
+		server.put([todo('a', { text: 'Shared' })]);
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await waitFor(() => { expect(rows()).toEqual(['Shared']); }, WAIT);
+
+		act(() => {
+			window.dispatchEvent(new StorageEvent('storage', { key: SIGNED_OUT_KEY, newValue: ALICE.id, storageArea: localStorage }));
+		});
+		const loads = backend.load.mock.calls.length;
+		act(() => { server.put([todo('a', { text: 'Changed after sign-out' })]); });
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(backend.load.mock.calls.length).toBe(loads);
+		expect(rows()).toEqual(['Shared']);
+	});
+});

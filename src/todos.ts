@@ -1,4 +1,5 @@
 import { nextDue } from './dates';
+import { mergeTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
 
@@ -120,7 +121,12 @@ export type TodoAction =
 	/** Put back one todo as it was, e.g. to undo checking off a repeating todo. */
 	| { type: 'put'; todo: Todo }
 	/** Replace the whole list, e.g. on import or when undoing an import. */
-	| { type: 'replace'; todos: Todo[] };
+	| { type: 'replace'; todos: Todo[] }
+	/**
+	 * The synced list arrived from the server. `base` is the list that was sent, so changes made
+	 * here while the request was out are merged in rather than lost.
+	 */
+	| { type: 'merge'; base: Todo[]; todos: Todo[] };
 
 export const FILTERS = ['All', 'Active', 'Completed'] as const;
 
@@ -255,6 +261,8 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
 		case 'replace':
 			return action.todos.map((todo) => ({ ...todo, isEditable: false }));
+		case 'merge':
+			return mergeTodos(action.base, todos, action.todos);
 	}
 }
 
