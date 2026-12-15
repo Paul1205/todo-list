@@ -1,0 +1,89 @@
+import { vi } from 'vitest';
+import type { CloudBackend, CloudUser, RemoteList } from './cloud';
+import { toSaved, toTodos, type Todo } from './todos';
+
+/** An in-memory stand-in for the Supabase project, shared by any number of fake devices. */
+export class FakeServer {
+	revision = 0;
+	saved: unknown[] = [];
+	/** When set, load and save fail with this message, as if the network were down. */
+	failure: string | null = null;
+	/** Runs once just before the next save is applied, e.g. to make another device save first. */
+	beforeNextSave: (() => void) | null = null;
+	private listeners = new Set<() => void>();
+
+	get todos(): Todo[] {
+		return toTodos(this.saved);
+	}
+
+	texts(): string[] {
+		return this.todos.map((todo) => todo.text);
+	}
+
+	/** Another device saving, which also notifies every subscribed device. */
+	put(todos: Todo[]): void {
+		this.revision += 1;
+		this.saved = todos.map(toSaved);
+		this.notify();
+	}
+
+	load(): RemoteList {
+		if (this.failure) throw new Error(this.failure);
+		return { revision: this.revision, todos: this.todos };
+	}
+
+	save(expected: number, todos: Todo[]): number | null {
+		if (this.failure) throw new Error(this.failure);
+		const before = this.beforeNextSave;
+		this.beforeNextSave = null;
+		before?.();
+		if (expected !== this.revision) return null;
+		this.revision += 1;
+		this.saved = todos.map(toSaved);
+		this.notify();
+		return this.revision;
+	}
+
+	subscribe(listener: () => void): () => void {
+		this.listeners.add(listener);
+		return () => { this.listeners.delete(listener); };
+	}
+
+	private notify(): void {
+		// Realtime events arrive a moment later, after the request that caused them.
+		for (const listener of this.listeners) setTimeout(listener, 0);
+	}
+}
+
+export const ALICE: CloudUser = { id: '11111111-1111-1111-1111-111111111111', email: 'alice@example.com' };
+
+/** One device's connection to the fake server, signed in as `user` (or signed out). */
+export function fakeBackend(server: FakeServer, user: CloudUser | null = ALICE) {
+	let current = user;
+	const listeners = new Set<(user: CloudUser | null) => void>();
+	const setUser = (next: CloudUser | null) => {
+		current = next;
+		for (const listener of listeners) listener(next);
+	};
+	const backend = {
+		getUser: vi.fn(() => Promise.resolve(current)),
+		onUserChange: (listener: (user: CloudUser | null) => void) => {
+			listeners.add(listener);
+			return () => { listeners.delete(listener); };
+		},
+		sendSignInEmail: vi.fn<(email: string) => Promise<void>>(() => Promise.resolve()),
+		verifyCode: vi.fn((_email: string, code: string) => {
+			if (code !== '123456') return Promise.reject(new Error('Token has expired or is invalid'));
+			current = ALICE;
+			return Promise.resolve();
+		}),
+		signOut: vi.fn(() => {
+			setUser(null);
+			return Promise.resolve();
+		}),
+		load: vi.fn<(userId: string) => Promise<RemoteList>>(() => Promise.resolve().then(() => server.load())),
+		save: vi.fn((expected: number, todos: Todo[]) => Promise.resolve().then(() => server.save(expected, todos))),
+		subscribe: (_userId: string, onChange: () => void) => server.subscribe(onChange),
+	} satisfies CloudBackend;
+	return Object.assign(backend, { setUser });
+}

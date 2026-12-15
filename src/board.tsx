@@ -30,6 +30,9 @@ import { useSort } from './use-sort';
 import { BackupPanel } from './backup-panel';
 import { useReminders } from './reminders';
 import { usePersistentStorage } from './use-persistent-storage';
+import type { CloudBackend } from './cloud';
+import { useCloudSync } from './use-cloud-sync';
+import { SyncPanel } from './sync-panel';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
@@ -44,7 +47,7 @@ interface Undo {
 	focusId: string | null;
 }
 
-export const Board = memo(function Board() {
+export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBackend | null }) {
 	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
 	const today = useToday();
 	const todayRef = useRef(today);
@@ -192,6 +195,7 @@ export const Board = memo(function Board() {
 
 	const reminders = useReminders(todos, today);
 	const storage = usePersistentStorage(todos.length > 0);
+	const sync = useCloudSync(cloud, todos, dispatch);
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;
@@ -268,6 +272,7 @@ export const Board = memo(function Board() {
 				</footer>
 			</section>
 
+			{cloud && <SyncPanel cloud={sync} />}
 			<BackupPanel
 				todos={todos}
 				today={today}

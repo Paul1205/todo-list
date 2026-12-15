@@ -26,9 +26,13 @@ jobs:
           cache: npm
       - run: npm ci
       # Served from https://<owner>.github.io/<repo>/, so assets need that prefix.
+      # Sync is on when the repository has the variables SUPABASE_URL and SUPABASE_ANON_KEY
+      # (Settings → Secrets and variables → Actions → Variables); both are public by design.
       - run: npm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist

@@ -838,6 +838,59 @@ textarea::placeholder {
 	margin-top: 1rem;
 }
 
+.BackupPanel + .BackupPanel {
+	margin-top: 0.5rem;
+}
+
+/* Sync */
+
+.SyncPanel summary > span {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 0.5rem;
+}
+
+.SyncPanel-state {
+	font-weight: 500;
+	font-size: 0.8125rem;
+}
+
+.SyncPanel-state[data-status='error'] {
+	color: var(--danger);
+}
+
+.SyncPanel-form {
+	display: grid;
+	gap: 0.625rem;
+	justify-items: start;
+}
+
+.SyncPanel-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	width: 100%;
+}
+
+.SyncPanel-input {
+	flex: 1 1 14rem;
+	min-width: 0;
+	height: 2.25rem;
+	padding: 0 0.75rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-small);
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.SyncPanel-input:focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
 .BackupPanel summary {
 	display: flex;
 	align-items: center;

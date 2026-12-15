@@ -23,7 +23,8 @@ export default defineConfig({
 	],
 	webServer: {
 		command: `npx vite build && npx vite preview --port ${String(PORT)} --strictPort`,
-		env: { BASE_PATH: BASE },
+		// A Supabase project that does not exist: e2e/fake-supabase.ts answers for it.
+		env: { BASE_PATH: BASE, VITE_SUPABASE_URL: 'http://127.0.0.1:54321', VITE_SUPABASE_ANON_KEY: 'e2e-anon-key' },
 		url: `http://localhost:${String(PORT)}${BASE}`,
 		reuseExistingServer: !process.env.CI,
 		timeout: 120_000,

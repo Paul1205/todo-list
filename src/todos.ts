@@ -1,4 +1,5 @@
 import { nextDue } from './dates';
+import { mergeTodos, sameTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
 
@@ -120,7 +121,12 @@ export type TodoAction =
 	/** Put back one todo as it was, e.g. to undo checking off a repeating todo. */
 	| { type: 'put'; todo: Todo }
 	/** Replace the whole list, e.g. on import or when undoing an import. */
-	| { type: 'replace'; todos: Todo[] };
+	| { type: 'replace'; todos: Todo[] }
+	/**
+	 * The synced list arrived from the server. `base` is the list that was sent, so changes made
+	 * here while the request was out are merged in rather than lost.
+	 */
+	| { type: 'merge'; base: Todo[]; todos: Todo[] };
 
 export const FILTERS = ['All', 'Active', 'Completed'] as const;
 
@@ -255,6 +261,10 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
 		case 'replace':
 			return action.todos.map((todo) => ({ ...todo, isEditable: false }));
+		case 'merge': {
+			const merged = mergeTodos(action.base, todos, action.todos);
+			return sameTodos(merged, todos) && merged.every((todo, i) => todo.isEditable === todos[i]?.isEditable) ? todos : merged;
+		}
 	}
 }
 
@@ -332,6 +342,16 @@ export function toSaved({ id, text, status, priority, due, notes, tags, repeat }
 		...(tags.length === 0 ? {} : { tags }),
 		...(repeat === 'none' ? {} : { repeat }),
 	};
+}
+
+/** The saved list, or null if nothing is saved or storage is unavailable. */
+export function readSavedTodos(): Todo[] | null {
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		return raw === null ? null : parseTodos(raw);
+	} catch {
+		return null;
+	}
 }
 
 export function loadTodos(): Todo[] {

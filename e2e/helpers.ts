@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
 
 export const STORAGE_KEY = 'todo-list.todos';
@@ -33,3 +34,10 @@ export const sample = [
 	{ id: 'c', text: 'Buy groceries', status: 'Completed', tags: ['home'] },
 	{ id: 'd', text: 'Plan weekend trip', status: 'Active', priority: 'low', due: isoDay(3) },
 ];
+
+/** Runs axe against WCAG 2.2 A and AA and fails on any violation, listing them. */
+export async function expectNoViolations(page: Page) {
+	const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+	const summary = violations.map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`);
+	expect(summary).toEqual([]);
+}
