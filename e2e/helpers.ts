@@ -37,6 +37,8 @@ export const sample = [
 
 /** Runs axe against WCAG 2.2 A and AA and fails on any violation, listing them. */
 export async function expectNoViolations(page: Page) {
+	// Colours fade when the theme changes; checking contrast mid-fade sees colours nobody reads.
+	await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 	const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
 	const summary = violations.map((violation) => `${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`);
 	expect(summary).toEqual([]);
