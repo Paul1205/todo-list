@@ -1,5 +1,5 @@
 import { mergeTodos, sameTodos } from './merge';
-import { toSaved, toTodos, type Todo } from './todos';
+import { readSavedTodos, saveTodos, toSaved, toTodos, type Todo } from './todos';
 
 /** A signed-in user. */
 export interface CloudUser {
@@ -89,11 +89,95 @@ export function clearBase(userId: string): void {
 	}
 }
 
-/** Runs `task` while no other tab of this app is syncing, where the browser supports Web Locks. */
+const OWNER_KEY = 'todo-list.sync.owner';
+
+/** The user whose list is on this device, or null if it is not from an account. */
+export function loadOwner(): string | null {
+	try {
+		return localStorage.getItem(OWNER_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function saveOwner(userId: string | null): void {
+	try {
+		if (userId === null) localStorage.removeItem(OWNER_KEY);
+		else localStorage.setItem(OWNER_KEY, userId);
+	} catch {
+		// Without storage there is no list left behind to protect.
+	}
+}
+
+/** What syncing this device did. */
+export interface DeviceSync {
+	/** The device's list now: what the server has, plus changes made here meanwhile. */
+	list: Todo[];
+	/** What the server has: the new base. */
+	agreed: Todo[];
+	/** The saved list `list` was merged from, to merge it into the screen the same way. */
+	before: Todo[];
+	/** The device held another account's list, which was replaced rather than merged. */
+	replacedOtherAccount: boolean;
+}
+
+/**
+ * Syncs the list saved on this device for `userId`. Call it holding the sync lock: it reads the
+ * saved list, the base and the list's owner, and writes all three back together, so another tab
+ * or a crash can never leave the base ahead of the saved list (which would make the next sync
+ * undo other devices' changes). `fallback` is used when storage is unavailable. Returns null if
+ * `userId` is no longer signed in, e.g. because another tab signed out while this one waited.
+ */
+export async function syncDevice(backend: CloudBackend, userId: string, fallback: readonly Todo[]): Promise<DeviceSync | null> {
+	if ((await backend.getUser())?.id !== userId) return null;
+	// A list left by another account (its session ended without signing out) must not be
+	// uploaded into this one.
+	const owner = loadOwner();
+	const otherAccount = owner !== null && owner !== userId;
+	const read = () => (otherAccount ? [] : readSavedTodos() ?? [...fallback]);
+	const mine = read();
+	const synced = await syncList(backend, userId, mine, otherAccount ? [] : loadBase(userId));
+	// Changes saved here (by any tab) while the request was out are merged in, not overwritten.
+	const now = read();
+	const list = sameTodos(now, mine) ? synced.todos : mergeTodos(mine, now, synced.todos);
+	// The list first: if only it is written, the next sync merely re-sends what the server has.
+	saveTodos(list);
+	saveBase(userId, synced.todos);
+	saveOwner(userId);
+	return { list, agreed: synced.todos, before: now, replacedOtherAccount: otherAccount };
+}
+
+/** After signing out: the device no longer holds anyone's list. */
+export function forgetDevice(userId: string): void {
+	saveTodos([]);
+	clearBase(userId);
+	saveOwner(null);
+}
+
+/** How long a request to Supabase may take before it counts as failed (and frees the sync lock). */
+const REQUEST_TIMEOUT_MS = 20_000;
+
+function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+	const own = init?.signal;
+	// AbortSignal.any is missing before Safari 17.4: there, keep the caller's signal alone.
+	const signal = !own ? timeout : 'any' in AbortSignal ? AbortSignal.any([own, timeout]) : own;
+	return fetch(input, { ...init, signal });
+}
+
+/** The fallback lock: the end of the queue of syncs in this page. */
+let queue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `task` while no other sync runs: in any tab where the browser supports Web Locks, and at
+ * least in this page where it does not.
+ */
 export async function withSyncLock<T>(task: () => Promise<T>): Promise<T> {
 	const locks = (navigator as Partial<Navigator>).locks;
-	if (!locks) return task();
-	return locks.request('todo-list.sync', task);
+	if (locks) return locks.request('todo-list.sync', task);
+	const run = queue.then(task, task);
+	queue = run.catch(() => undefined);
+	return run;
 }
 
 export interface CloudConfig {
@@ -132,6 +216,8 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 				// and on phones mail apps often open links somewhere else.
 				flowType: 'implicit',
 			},
+			// A stalled request would otherwise hold the sync lock, and every tab's sync, forever.
+			global: { fetch: fetchWithTimeout },
 		}),
 	);
 
@@ -198,7 +284,8 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 			void client.then((supabase) => {
 				if (stopped) return;
 				const channel = supabase
-					.channel(`todo-list:${userId}`)
+					// A fresh topic each time: a channel being left still owns its old topic.
+					.channel(`todo-list:${userId}:${crypto.randomUUID()}`)
 					.on('postgres_changes', { event: '*', schema: 'public', table: 'todo_lists', filter: `user_id=eq.${userId}` }, () => { onChange(); })
 					.subscribe();
 				unsubscribe = () => { void supabase.removeChannel(channel); };

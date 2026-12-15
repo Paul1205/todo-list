@@ -1,5 +1,5 @@
 import { nextDue } from './dates';
-import { mergeTodos } from './merge';
+import { mergeTodos, sameTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
 
@@ -261,8 +261,10 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
 		case 'replace':
 			return action.todos.map((todo) => ({ ...todo, isEditable: false }));
-		case 'merge':
-			return mergeTodos(action.base, todos, action.todos);
+		case 'merge': {
+			const merged = mergeTodos(action.base, todos, action.todos);
+			return sameTodos(merged, todos) && merged.every((todo, i) => todo.isEditable === todos[i]?.isEditable) ? todos : merged;
+		}
 	}
 }
 
@@ -340,6 +342,16 @@ export function toSaved({ id, text, status, priority, due, notes, tags, repeat }
 		...(tags.length === 0 ? {} : { tags }),
 		...(repeat === 'none' ? {} : { repeat }),
 	};
+}
+
+/** The saved list, or null if nothing is saved or storage is unavailable. */
+export function readSavedTodos(): Todo[] | null {
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		return raw === null ? null : parseTodos(raw);
+	} catch {
+		return null;
+	}
 }
 
 export function loadTodos(): Todo[] {

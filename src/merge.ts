@@ -48,7 +48,7 @@ function reordered(base: readonly Todo[], side: readonly Todo[]): boolean {
  * - A todo deleted on one side is deleted, unless the other side edited it since: an edit
  *   wins over a delete, so no one loses work they did not mean to throw away.
  * - A todo edited on both sides is merged field by field; if both changed the same field,
- *   `mine` wins.
+ *   `mine` wins. With no base version of it (a first sync), `theirs` wins.
  * - The order is `mine`'s if this side reordered, otherwise `theirs`', with todos only the
  *   other side has placed after the todo they follow there.
  */
@@ -63,8 +63,9 @@ export function mergeTodos(base: readonly Todo[], mine: readonly Todo[], theirs:
 		const m = mineById.get(id);
 		const t = theirsById.get(id);
 		if (m && t) {
-			// Added on both sides (e.g. the same backup imported twice): keep this side's.
-			merged.set(id, was ? mergeTodo(was, m, t) : m);
+			// On both sides with no common version, e.g. on a device's first sync, which may hold an
+			// old backup: take theirs, which is the more likely to be current.
+			merged.set(id, was ? mergeTodo(was, m, t) : { ...t, isEditable: m.isEditable });
 		} else if (m) {
 			// Missing on their side: new here, or deleted there. Keep it only if it is new, or was
 			// edited here since.

@@ -84,7 +84,10 @@ Good to know:
   Supabase Realtime). The merge is per todo and per field, so edits on two devices both survive;
   if both changed the same field, the last device to sync wins it. Each save names the revision it
   started from, and the database refuses a save if another device got there first, so nothing is
-  silently overwritten.
-- Signing in adds the device's todos to the account. Signing out saves first, then removes the
-  list from the device.
+  silently overwritten. Users can only read their row; all writes go through that check.
+- Signing in adds the device's todos to the account; where both have the same todo (say, from a
+  restored backup), the account's version wins. A list left on the device by a different account
+  is replaced, never uploaded. Signing out saves first, then removes the list from the device.
+- Tabs take turns to sync (Web Locks), and each sync writes the device's list and its record of
+  what the server has together, so a tab or a crash cannot leave them out of step.
 - `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.

@@ -25,28 +25,24 @@ create policy "Users can read their own list" on public.todo_lists
 	for select to authenticated
 	using ((select auth.uid()) = user_id);
 
+-- Lists are written only through save_todo_list below, which checks the revision; writing the row
+-- directly could skip that check (or set the revision back) and break sync on the user's other
+-- devices. So signed-in users may only read, and only their own row. Signed-out visitors get
+-- nothing. (The drops undo direct-write policies, should a project have them.)
 drop policy if exists "Users can create their own list" on public.todo_lists;
-create policy "Users can create their own list" on public.todo_lists
-	for insert to authenticated
-	with check ((select auth.uid()) = user_id);
-
 drop policy if exists "Users can update their own list" on public.todo_lists;
-create policy "Users can update their own list" on public.todo_lists
-	for update to authenticated
-	using ((select auth.uid()) = user_id)
-	with check ((select auth.uid()) = user_id);
-
--- No delete policy: the app never deletes the row (an empty list is an empty array), and the row
--- goes when the user is deleted. Signed-out visitors get no access at all.
 revoke all on table public.todo_lists from anon, authenticated;
-grant select, insert, update on table public.todo_lists to authenticated;
+grant select on table public.todo_lists to authenticated;
 
--- Saves a list if the row is still at expected_revision (0: the user has no row yet).
+-- Saves the signed-in user's list if their row is still at expected_revision (0: no row yet).
 -- Returns the new revision, or null if another device saved first.
+-- It runs with its owner's rights (security definer), since users cannot write the table
+-- themselves; every statement is limited to auth.uid()'s own row, and search_path is empty so
+-- nothing can be swapped in under it.
 create or replace function public.save_todo_list(expected_revision bigint, new_todos jsonb)
 returns bigint
 language plpgsql
-security invoker
+security definer
 set search_path = ''
 as $$
 declare

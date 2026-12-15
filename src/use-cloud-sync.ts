@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
-import { clearBase, loadBase, saveBase, syncList, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
+import { forgetDevice, syncDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
 import { sameTodos } from './merge';
-import type { Todo, TodoAction } from './todos';
+import { readSavedTodos, type Todo, type TodoAction } from './todos';
 
 /** How long to wait after the last change before saving, so typing or dragging sends one request. */
 export const SYNC_DELAY_MS = 600;
@@ -62,23 +62,19 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 
 	const syncOnce = useCallback(async (userId: string) => {
 		if (!backend) return;
-		const mine = todosRef.current;
-		const result = await withSyncLock(async () => {
-			const synced = await syncList(backend, userId, mine, loadBase(userId));
-			// Signed out while the request was out: do not bring the list back.
-			if (userRef.current?.id === userId) saveBase(userId, synced.todos);
-			return synced;
-		});
-		if (userRef.current?.id !== userId) return;
-		agreed.current = result.todos;
-		setAgreedList({ userId, todos: result.todos });
-		if (!sameTodos(result.todos, mine)) dispatch({ type: 'merge', base: mine, todos: result.todos });
+		const result = await withSyncLock(() => syncDevice(backend, userId, todosRef.current));
+		if (!result || userRef.current?.id !== userId) return;
+		agreed.current = result.agreed;
+		setAgreedList({ userId, todos: result.agreed });
+		// Always dispatch: the reducer merges against the newest state (which may be ahead of
+		// todosRef) and keeps the same list when nothing changed.
+		if (result.replacedOtherAccount) dispatch({ type: 'replace', todos: result.list });
+		else dispatch({ type: 'merge', base: result.before, todos: result.list });
 	}, [backend, dispatch]);
 
 	/** Syncs now, or once more after the sync in progress. Resolves to whether it worked. */
 	const sync = useCallback((): Promise<boolean> => {
-		const userId = userRef.current?.id;
-		if (!backend || !userId) return Promise.resolve(false);
+		if (!backend || !userRef.current) return Promise.resolve(false);
 		if (running.current) {
 			again.current = true;
 			return running.current;
@@ -93,6 +89,9 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		const run = async () => {
 			try {
 				do {
+					// Whoever is signed in now: the user may have changed since this run started.
+					const userId = userRef.current?.id;
+					if (!userId) return false;
 					await syncOnce(userId);
 				} while (takeAgain());
 				setStatus('synced');
@@ -191,20 +190,46 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 	const signOut = useCallback(async () => {
 		const current = userRef.current;
 		if (!backend || !current) return;
-		if (!(await sync())) {
-			throw new Error('Your latest changes could not be saved, so you are still signed in. Check your connection and try again.');
+		const failed = 'Your latest changes could not be saved, so you are still signed in. Check your connection and try again.';
+		// Holding the lock, so no tab syncs in between: save until the saved list is exactly what
+		// the server has, then clear it in the same step, so a change made meanwhile in another tab
+		// is either saved or blocks the sign-out, never dropped.
+		const signOutError = await withSyncLock(async () => {
+			let cleared = false;
+			for (let attempt = 0; attempt < 3 && !cleared; attempt++) {
+				let result;
+				try {
+					result = await syncDevice(backend, current.id, todosRef.current);
+				} catch {
+					throw new Error(failed);
+				}
+				if (result && !sameTodos(readSavedTodos() ?? todosRef.current, result.agreed)) continue;
+				userRef.current = null;
+				forgetDevice(current.id);
+				cleared = true;
+			}
+			if (!cleared) throw new Error(failed);
+			try {
+				await backend.signOut();
+				return null;
+			} catch (caught) {
+				return caught;
+			}
+		});
+		dispatch({ type: 'replace', todos: [] });
+		if (signOutError !== null) {
+			// The list is safe in the account and gone from this device, but the session is still
+			// here: stay signed in (the list comes back with the next sync) and say so.
+			userRef.current = current;
+			void sync();
+			throw new Error(`Your list is saved, but signing out failed: ${messageOf(signOutError)} Try again.`);
 		}
-		await backend.signOut();
-		userRef.current = null;
-		clearBase(current.id);
 		try {
 			localStorage.setItem(SIGNED_OUT_KEY, current.id);
 			localStorage.removeItem(SIGNED_OUT_KEY);
 		} catch {
 			// Other tabs find out from the auth library instead.
 		}
-		// The list belongs to the account: do not leave it on a device someone else may use.
-		dispatch({ type: 'replace', todos: [] });
 		setUser(null);
 	}, [backend, sync, dispatch]);
 

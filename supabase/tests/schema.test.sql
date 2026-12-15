@@ -18,14 +18,16 @@ select pg_temp.expect((select todos->0->>'text' from public.todo_lists) = 'b', '
 select pg_temp.expect((select count(*) from public.todo_lists) = 1, 'A sees one row');
 do $$ begin perform public.save_todo_list(2, '{"not":"array"}'); raise exception 'no error'; exception when check_violation then raise notice 'ok: non-array rejected'; end $$;
 do $$ begin delete from public.todo_lists; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: A cannot delete'; end $$;
+do $$ begin update public.todo_lists set revision = 1; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: A cannot write the row directly, skipping the revision check'; end $$;
 
 -- User B
 select set_config('request.jwt.claim.sub', :'B', false);
 select pg_temp.expect((select count(*) from public.todo_lists) = 0, 'B cannot see A''s list');
-update public.todo_lists set todos = '[]' where user_id = :'A';
+do $$ begin update public.todo_lists set todos = '[]' where user_id = '11111111-1111-1111-1111-111111111111'; raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: B cannot update A''s list'; end $$;
 select pg_temp.expect(public.save_todo_list(2, '[]') is null, 'B cannot save over A''s revision');
 do $$ begin insert into public.todo_lists (user_id, todos) values ('11111111-1111-1111-1111-111111111111', '[]'); raise exception 'no error';
-  exception when insufficient_privilege or unique_violation then raise notice 'ok: B cannot insert as A'; end $$;
+  exception when insufficient_privilege then raise notice 'ok: B cannot insert as A'; end $$;
 do $$ begin insert into public.todo_lists (user_id, todos) values ('99999999-9999-9999-9999-999999999999', '[]'); raise exception 'no error';
   exception when insufficient_privilege then raise notice 'ok: B cannot insert for someone else'; end $$;
 select pg_temp.expect(public.save_todo_list(0, '[]') = 1, 'B creates own list');

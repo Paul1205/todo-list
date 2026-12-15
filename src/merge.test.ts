@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { mergeTodos } from './merge';
-import { SyncConflictError, syncList } from './cloud';
+import { SyncConflictError, loadBase, loadOwner, saveBase, syncDevice, syncList } from './cloud';
 import { ALICE, FakeServer, fakeBackend } from './fake-cloud';
-import { ACTIVE, COMPLETED, EMPTY_FIELDS, todosReducer, type Todo } from './todos';
+import { ACTIVE, COMPLETED, EMPTY_FIELDS, STORAGE_KEY, readSavedTodos, saveTodos, todosReducer, type Todo } from './todos';
+import { beforeEach } from 'vitest';
 
 function todo(id: string, overrides: Partial<Todo> = {}): Todo {
 	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, ...overrides };
@@ -74,6 +75,12 @@ describe('mergeTodos', () => {
 		expect(ids(mergeTodos([], [a, b], [b, c]))).toEqual(['a', 'b', 'c']);
 	});
 
+	it('takes their version of a todo both sides have when there is no base (a first sync)', () => {
+		// E.g. an old backup restored on a new phone, then signing in: the account is newer.
+		const merged = mergeTodos([], [{ ...a, text: 'old', isEditable: true }], [{ ...a, text: 'new' }]);
+		expect(merged).toEqual([{ ...a, text: 'new', isEditable: true }]);
+	});
+
 	it('keeps the todo I am editing in edit mode', () => {
 		const merged = mergeTodos([a], [{ ...a, isEditable: true }], [{ ...a, text: 'renamed' }]);
 		expect(merged).toEqual([{ ...a, text: 'renamed', isEditable: true }]);
@@ -132,5 +139,79 @@ describe('syncList', () => {
 		backend.save.mockResolvedValue(null);
 		await expect(syncList(backend, ALICE.id, [todo('a')], [])).rejects.toBeInstanceOf(SyncConflictError);
 		expect(backend.save).toHaveBeenCalledTimes(5);
+	});
+});
+
+describe('syncDevice', () => {
+	const L = [todo('a'), todo('y')];
+	const fromPhone = [todo('a'), todo('y', { text: 'y edited on phone' }), todo('x')];
+
+	beforeEach(() => {
+		localStorage.clear();
+	});
+
+	function device(list: Todo[], base: Todo[], owner: string | null = ALICE.id) {
+		saveTodos(list);
+		saveBase(ALICE.id, base);
+		if (owner) localStorage.setItem('todo-list.sync.owner', owner);
+	}
+
+	it('writes the saved list, the base and the owner together', async () => {
+		const server = new FakeServer();
+		server.put(fromPhone);
+		device(L, L);
+		const result = await syncDevice(fakeBackend(server), ALICE.id, L);
+		expect(texts(readSavedTodos() ?? [])).toEqual(['a', 'y edited on phone', 'x']);
+		expect(loadBase(ALICE.id)).toEqual(fromPhone);
+		expect(loadOwner()).toBe(ALICE.id);
+		expect(result?.replacedOtherAccount).toBe(false);
+	});
+
+	it('does not let a tab holding an older list undo what another tab just synced', async () => {
+		// Two tabs hear about the phone's change at once. Tab A syncs first; tab B still shows the
+		// old list in memory when its turn comes.
+		const server = new FakeServer();
+		server.put(fromPhone);
+		device(L, L);
+		const backend = fakeBackend(server);
+		await syncDevice(backend, ALICE.id, L); // tab A
+		await syncDevice(backend, ALICE.id, L); // tab B, with the stale list in memory
+		expect(server.texts()).toEqual(['a', 'y edited on phone', 'x']);
+		expect(backend.save).not.toHaveBeenCalled();
+	});
+
+	it('keeps changes saved by another tab while the request was out', async () => {
+		const server = new FakeServer();
+		server.put(L);
+		device([...L, todo('mine')], L);
+		const backend = fakeBackend(server);
+		server.beforeNextSave = () => { saveTodos([...L, todo('mine'), todo('other tab')]); };
+		const result = await syncDevice(backend, ALICE.id, []);
+		expect(texts(result?.list ?? [])).toEqual(['a', 'y', 'mine', 'other tab']);
+		expect(texts(readSavedTodos() ?? [])).toEqual(['a', 'y', 'mine', 'other tab']);
+		// The server has what was sent; the other tab's todo goes with the next sync.
+		expect(server.texts()).toEqual(['a', 'y', 'mine']);
+		expect(loadBase(ALICE.id)).toEqual(server.todos);
+	});
+
+	it('replaces, never uploads, a list another account left on the device', async () => {
+		const server = new FakeServer();
+		server.put([todo('alice', { text: "Alice's" })]);
+		device([todo('bob', { text: "Bob's" })], [], 'someone-else');
+		const result = await syncDevice(fakeBackend(server), ALICE.id, []);
+		expect(server.texts()).toEqual(["Alice's"]);
+		expect(texts(readSavedTodos() ?? [])).toEqual(["Alice's"]);
+		expect(result?.replacedOtherAccount).toBe(true);
+		expect(loadOwner()).toBe(ALICE.id);
+	});
+
+	it('does nothing once the user is signed out, e.g. by another tab while this one waited', async () => {
+		const server = new FakeServer();
+		server.put(fromPhone);
+		device([], []);
+		const backend = fakeBackend(server, null);
+		expect(await syncDevice(backend, ALICE.id, [])).toBeNull();
+		expect(localStorage.getItem(STORAGE_KEY)).toBe('[]');
+		expect(backend.load).not.toHaveBeenCalled();
 	});
 });

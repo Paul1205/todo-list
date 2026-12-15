@@ -188,6 +188,49 @@ describe('sync', () => {
 		expect(rows()).toEqual(['Unsaved']);
 	});
 
+	it('saves a change another tab makes while signing out, before clearing the device', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		render(<Board cloud={fakeBackend(server)} />);
+		await openSync(user);
+		await addTodo(user, 'Mine');
+		// Another tab adds a todo while this tab's final save is on its way.
+		server.beforeNextSave = () => {
+			const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as unknown[];
+			localStorage.setItem(STORAGE_KEY, JSON.stringify([...saved, toSaved(todo('t', { text: 'From the other tab' }))]));
+		};
+		await user.click(screen.getByRole('button', { name: 'Sign out' }));
+		await waitFor(() => { expect(screen.getByLabelText('Email')).toBeInTheDocument(); }, WAIT);
+		expect(server.texts()).toEqual(['Mine', 'From the other tab']);
+		expect(localStorage.getItem(STORAGE_KEY)).toBe('[]');
+	});
+
+	it('stays signed in, and gets the list back, if signing out itself fails', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		server.put([todo('a', { text: 'Kept' })]);
+		const backend = fakeBackend(server);
+		backend.signOut.mockRejectedValueOnce(new Error('Failed to fetch'));
+		render(<Board cloud={backend} />);
+		await waitFor(() => { expect(rows()).toEqual(['Kept']); }, WAIT);
+		await openSync(user);
+		await user.click(screen.getByRole('button', { name: 'Sign out' }));
+		expect(await screen.findByRole('alert', {}, WAIT)).toHaveTextContent('Your list is saved, but signing out failed: Failed to fetch');
+		expect(screen.getByText('Signed in as', { exact: false })).toBeInTheDocument();
+		await waitFor(() => { expect(rows()).toEqual(['Kept']); }, WAIT);
+		expect(server.texts()).toEqual(['Kept']);
+	});
+
+	it('shows the account’s list, not the one another account left behind', async () => {
+		saveLocally([todo('bob', { text: "Bob's" })]);
+		localStorage.setItem('todo-list.sync.owner', 'someone-else');
+		const server = new FakeServer();
+		server.put([todo('alice', { text: "Alice's" })]);
+		render(<Board cloud={fakeBackend(server)} />);
+		await waitFor(() => { expect(rows()).toEqual(["Alice's"]); }, WAIT);
+		expect(server.texts()).toEqual(["Alice's"]);
+	});
+
 	it('stops syncing when another tab signs out', async () => {
 		const server = new FakeServer();
 		server.put([todo('a', { text: 'Shared' })]);
