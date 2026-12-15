@@ -39,6 +39,10 @@ npm run preview    # serve the production build
 
 TypeScript is pinned to 6.0.x because typescript-eslint does not yet support TypeScript 7.
 
+`overrides` in `package.json` moves `workbox-build` (used only to build the offline service worker)
+from glob 11 to glob 14, which fixes glob and minimatch advisories (GHSA-c6wh-w8c3-cv3g,
+GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249). Remove it once `workbox-build` depends on glob 14 itself.
+
 The end-to-end tests build the app, serve it under `/todo-list/` like GitHub Pages, and run on a
 desktop and a phone profile. Run `npx playwright install chromium` once first.
 App icons in `public/` are rendered from `public/favicon.svg` by `node scripts/generate-icons.mjs`.
