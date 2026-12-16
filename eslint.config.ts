@@ -6,7 +6,8 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage']),
+  // The edge function runs on Deno and is checked with `deno check` (see CI).
+  globalIgnores(['dist', 'coverage', 'supabase/functions/send-reminders']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

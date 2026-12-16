@@ -19,6 +19,8 @@ function base64url(value: object): string {
 export class FakeSupabase {
 	revision = 0;
 	todos: Record<string, unknown>[] = [];
+	/** Set once the account is deleted. */
+	deleted = false;
 	/** Every request, for assertions about what the app sent. */
 	requests: { method: string; path: string; search: URLSearchParams; body: unknown }[] = [];
 	/** Tokens of signed-in sessions: one per device. */
@@ -96,12 +98,22 @@ export class FakeSupabase {
 		if (url.pathname === '/rest/v1/todo_lists' && request.method() === 'GET') {
 			return json(200, this.revision === 0 ? [] : [{ todos: this.todos, revision: this.revision }]);
 		}
+		if (url.pathname === '/rest/v1/rpc/save_todo_list' && this.deleted) {
+			return json(403, { code: '42501', message: 'This account was deleted. Sign out on this device.' });
+		}
 		if (url.pathname === '/rest/v1/rpc/save_todo_list') {
 			const { expected_revision: expected, new_todos: todos } = body as { expected_revision: number; new_todos: Record<string, unknown>[] };
 			if (expected !== this.revision) return json(200, null);
 			this.revision += 1;
 			this.todos = todos;
 			return json(200, this.revision);
+		}
+		if (url.pathname === '/rest/v1/rpc/delete_my_account') {
+			// The tokens stay valid until they expire, as real ones do; saving is refused from now on.
+			this.revision = 0;
+			this.todos = [];
+			this.deleted = true;
+			return json(200, null);
 		}
 		return json(404, { message: `Not faked: ${request.method()} ${url.pathname}` });
 	}

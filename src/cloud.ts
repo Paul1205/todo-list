@@ -1,4 +1,5 @@
 import { mergeTodos, sameTodos } from './merge';
+import type { PushDevice } from './push';
 import { readSavedTodos, saveTodos, toSaved, toTodos, type Todo } from './todos';
 
 /** A signed-in user. */
@@ -27,11 +28,19 @@ export interface CloudBackend {
 	verifyCode(email: string, code: string): Promise<void>;
 	/** Signs out on this device only. */
 	signOut(): Promise<void>;
+	/** Deletes the signed-in user's account and the list saved in it. */
+	deleteAccount(): Promise<void>;
 	load(userId: string): Promise<RemoteList>;
 	/** Saves if the server is still at `expectedRevision`. Returns the new revision, or null if it was not. */
 	save(expectedRevision: number, todos: Todo[]): Promise<number | null>;
 	/** Calls `onChange` when the user's list changes on the server. */
 	subscribe(userId: string, onChange: () => void): () => void;
+	/** The server's public key for push reminders, or null if they are not set up. */
+	pushKey(): Promise<string | null>;
+	/** Sends this device's reminders to the signed-in user's account. */
+	savePushDevice(device: PushDevice): Promise<void>;
+	/** Stops reminders to the device with this endpoint. */
+	deletePushDevice(endpoint: string): Promise<void>;
 }
 
 /** Bounds retries when other devices keep saving in between; each retry merges their change in. */
@@ -148,6 +157,12 @@ export async function syncDevice(backend: CloudBackend, userId: string, fallback
 }
 
 /** After signing out: the device no longer holds anyone's list. */
+/** After the account is deleted: keep this device's list, as a list of its own, belonging to no account. */
+export function detachDevice(userId: string): void {
+	clearBase(userId);
+	saveOwner(null);
+}
+
 export function forgetDevice(userId: string): void {
 	saveTodos([]);
 	clearBase(userId);
@@ -281,6 +296,34 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 		},
 		async signOut() {
 			const { error } = await (await client).auth.signOut({ scope: 'local' });
+			fail(error);
+		},
+		async deleteAccount() {
+			const { error } = await (await client).rpc('delete_my_account');
+			fail(error);
+		},
+		async pushKey() {
+			// The send-reminders function hands out its public key; no function, no push reminders.
+			try {
+				const response = await fetchWithTimeout(`${url}/functions/v1/send-reminders`, { headers: { apikey: key } });
+				if (!response.ok) return null;
+				const { publicKey } = (await response.json()) as { publicKey?: unknown };
+				return typeof publicKey === 'string' && publicKey ? publicKey : null;
+			} catch {
+				return null;
+			}
+		},
+		async savePushDevice(device) {
+			const { error } = await (await client).rpc('save_push_subscription', {
+				sub_endpoint: device.endpoint,
+				sub_p256dh: device.p256dh,
+				sub_auth: device.auth,
+				sub_time_zone: device.timeZone,
+			});
+			fail(error);
+		},
+		async deletePushDevice(endpoint) {
+			const { error } = await (await client).rpc('delete_push_subscription', { sub_endpoint: endpoint });
 			fail(error);
 		},
 		async load(userId) {

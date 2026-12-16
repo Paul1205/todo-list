@@ -38,6 +38,14 @@ export function describeDue(iso: string, now = new Date()): { label: string; ton
 	return { label: formatted, tone: 'later' };
 }
 
+const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+/** A time of day (HH:MM) in the reader's own style, e.g. "3:30 PM" or "15:30". */
+export function formatTime(time: string): string {
+	const [hours = 0, minutes = 0] = time.split(':').map(Number);
+	return clockTime.format(new Date(2000, 0, 1, hours, minutes));
+}
+
 /** The local Date at midnight for a YYYY-MM-DD string. */
 export function dateFromISO(iso: string): Date {
 	return fromISO(iso);

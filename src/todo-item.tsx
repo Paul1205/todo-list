@@ -1,14 +1,18 @@
 import { memo, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type SubmitEvent } from 'react';
 import { Icon } from './icons';
-import { dateFromISO, describeDue } from './dates';
+import { addInterval, dateFromISO, describeDue, formatTime } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
-import { COMPLETED, MAX_NOTES_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Todo, type TodoFields } from './todos';
+import { COMPLETED, MAX_NOTES_LENGTH, MAX_SUBTASKS, MAX_SUBTASK_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Subtask, type Todo, type TodoFields } from './todos';
 
 export interface TodoItemHandlers {
 	remove: (id: string) => void;
 	handleStatus: (id: string) => void;
 	editTodo: (id: string, isEditable: boolean) => void;
 	handleSave: (id: string, fields: TodoFields) => void;
+	/** Tick or untick one step of a todo's checklist. */
+	toggleSubtask: (id: string, subtaskId: string) => void;
+	/** Give a todo a new due date (the overdue row's Today and Tomorrow buttons). */
+	reschedule: (id: string, due: string) => void;
 	/** Called when deleting the last todo leaves no other row to move focus to. */
 	focusNewTodo: () => void;
 }
@@ -28,6 +32,10 @@ interface TodoItemProps extends TodoItemHandlers, TodoItemReorder {
 	today: string;
 	/** False while the list is sorted, when the on-screen order is not the saved order. */
 	canReorder: boolean;
+	/** In selection mode the row's checkbox selects it instead of checking it off. */
+	selecting: boolean;
+	selected: boolean;
+	select: (id: string) => void;
 	/** Vertical offset while a drag is in progress, in pixels. */
 	offset: number;
 	isDragging: boolean;
@@ -37,10 +45,15 @@ export const TodoItem = memo(function TodoItem({
 	todo,
 	today,
 	canReorder,
+	selecting,
+	selected,
+	select,
 	remove,
 	handleStatus,
 	editTodo,
 	handleSave,
+	toggleSubtask,
+	reschedule,
 	focusNewTodo,
 	moveBy,
 	dragStart,
@@ -49,13 +62,20 @@ export const TodoItem = memo(function TodoItem({
 	offset,
 	isDragging,
 }: TodoItemProps) {
-	const { id, status, text, isEditable, priority, due, notes, tags, repeat } = todo;
+	const { id, status, text, isEditable, priority, due, time, notes, tags, repeat, subtasks } = todo;
 	const [draft, setDraft] = useState(text);
 	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
 	const [draftDue, setDraftDue] = useState(due);
+	const [draftTime, setDraftTime] = useState(time);
 	const [draftNotes, setDraftNotes] = useState(notes);
 	const [draftTags, setDraftTags] = useState(tags.join(' '));
 	const [draftRepeat, setDraftRepeat] = useState<Repeat>(repeat);
+	const [draftSubtasks, setDraftSubtasks] = useState<Subtask[]>(subtasks);
+	const [newStep, setNewStep] = useState('');
+	// Whether the row shows its checklist; this tab's view only, not saved.
+	const [showSteps, setShowSteps] = useState(false);
+	const stepsId = useId();
+	const newStepRef = useRef<HTMLInputElement>(null);
 	const notesId = useId();
 	const editButtonRef = useRef<HTMLButtonElement>(null);
 	const metaId = useId();
@@ -76,9 +96,12 @@ export const TodoItem = memo(function TodoItem({
 		setDraft(text);
 		setDraftPriority(priority);
 		setDraftDue(due);
+		setDraftTime(time);
 		setDraftNotes(notes);
 		setDraftTags(tags.join(' '));
 		setDraftRepeat(repeat);
+		setDraftSubtasks(subtasks);
+		setNewStep('');
 		editTodo(id, true);
 	};
 
@@ -91,10 +114,30 @@ export const TodoItem = memo(function TodoItem({
 			text: trimmed,
 			priority: draftPriority,
 			due: draftDue,
+			time: draftTime,
 			notes: draftNotes.trim(),
 			tags: parseTagInput(draftTags),
 			repeat: draftRepeat,
+			// A step typed but not yet added is kept rather than lost on Save.
+			subtasks: newStep.trim() ? [...draftSubtasks, { id: crypto.randomUUID(), text: newStep.trim(), done: false }] : draftSubtasks,
 		});
+	};
+
+	const addStep = () => {
+		const stepText = newStep.trim();
+		if (!stepText || draftSubtasks.length >= MAX_SUBTASKS) return;
+		setDraftSubtasks((steps) => [...steps, { id: crypto.randomUUID(), text: stepText, done: false }]);
+		setNewStep('');
+		newStepRef.current?.focus();
+	};
+
+	const updateStep = (stepId: string, change: Partial<Subtask>) => {
+		setDraftSubtasks((steps) => steps.map((step) => (step.id === stepId ? { ...step, ...change } : step)));
+	};
+
+	const removeStep = (stepId: string) => {
+		setDraftSubtasks((steps) => steps.filter((step) => step.id !== stepId));
+		newStepRef.current?.focus();
 	};
 
 	const cancel = () => {
@@ -153,12 +196,73 @@ export const TodoItem = memo(function TodoItem({
 							autoComplete="off"
 						/>
 					</label>
+					<fieldset className="StepsEditor">
+						<legend>Checklist</legend>
+						{draftSubtasks.length > 0 && (
+							<ul className="StepsEditor-list">
+								{draftSubtasks.map((step, index) => (
+									<li key={step.id} className="StepsEditor-item">
+										<input
+											type="checkbox"
+											className="Checkbox Checkbox--small"
+											checked={step.done}
+											onChange={() => { updateStep(step.id, { done: !step.done }); }}
+											aria-label={`Step ${String(index + 1)} done`}
+										/>
+										<input
+											className="StepsEditor-input"
+											value={step.text}
+											onChange={(event) => { updateStep(step.id, { text: event.target.value }); }}
+											onKeyDown={cancelOnEscape}
+											aria-label={`Step ${String(index + 1)}`}
+											maxLength={MAX_SUBTASK_LENGTH}
+											autoComplete="off"
+										/>
+										<button
+											type="button"
+											className="IconButton IconButton--danger IconButton--small"
+											aria-label={`Remove step "${step.text}"`}
+											title="Remove step"
+											onClick={() => { removeStep(step.id); }}
+										>
+											<Icon name="trash" width={15} height={15} />
+										</button>
+									</li>
+								))}
+							</ul>
+						)}
+						{draftSubtasks.length < MAX_SUBTASKS && (
+							<div className="StepsEditor-add">
+								<Icon name="plus" width={15} height={15} />
+								<input
+									ref={newStepRef}
+									className="StepsEditor-input"
+									value={newStep}
+									onChange={(event) => { setNewStep(event.target.value); }}
+									onKeyDown={(event) => {
+										// Enter adds the step instead of saving the whole todo.
+										if (event.key === 'Enter' && newStep.trim()) {
+											event.preventDefault();
+											addStep();
+										}
+										cancelOnEscape(event);
+									}}
+									aria-label="New step"
+									placeholder="Add a step"
+									maxLength={MAX_SUBTASK_LENGTH}
+									autoComplete="off"
+								/>
+							</div>
+						)}
+					</fieldset>
 					<div className="TodoEditFields">
 						<TodoFieldsInputs
 							priority={draftPriority}
 							setPriority={setDraftPriority}
 							due={draftDue}
 							setDue={setDraftDue}
+							time={draftTime}
+							setTime={setDraftTime}
 							repeat={draftRepeat}
 							setRepeat={setDraftRepeat}
 						/>
@@ -173,13 +277,17 @@ export const TodoItem = memo(function TodoItem({
 	}
 
 	const completed = status === COMPLETED;
-	const dueInfo = due ? describeDue(due, dateFromISO(today)) : null;
-	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0;
+	const stepsDone = subtasks.filter((step) => step.done).length;
+	const overdue = !completed && due !== null && due < today;
+	const dueDay = due ? describeDue(due, dateFromISO(today)) : null;
+	const dueInfo = dueDay && time ? { ...dueDay, label: `${dueDay.label}, ${formatTime(time)}` } : dueDay;
+	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0 || subtasks.length > 0;
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,
 		dueInfo === null ? null : `${dueInfo.tone === 'overdue' && !completed ? 'Overdue, due' : 'Due'} ${dueInfo.label}`,
 		repeat === 'none' ? null : `Repeats ${REPEAT_LABELS[repeat].toLowerCase()}`,
 		tags.length === 0 ? null : `Tagged ${tags.join(', ')}`,
+		subtasks.length === 0 ? null : `${String(stepsDone)} of ${String(subtasks.length)} steps done`,
 	]
 		.filter(Boolean)
 		.join(', ');
@@ -213,12 +321,12 @@ export const TodoItem = memo(function TodoItem({
 
 	return (
 		<li
-			className={`TodoItem ${status}${isDragging ? ' isDragging' : ''}`}
+			className={`TodoItem ${status}${isDragging ? ' isDragging' : ''}${selecting && selected ? ' isSelected' : ''}`}
 			data-id={id}
 			style={style}
 			onKeyDown={onRowKeyDown}
 		>
-			{canReorder && (
+			{canReorder && !selecting && (
 			<button
 				type="button"
 				className="DragHandle"
@@ -237,14 +345,26 @@ export const TodoItem = memo(function TodoItem({
 			{/* The chips sit outside the label, so the checkbox is named by the text alone and
 			    described by the chips. */}
 			<div className="TodoContent">
-				<input
-					id={checkboxId}
-					type="checkbox"
-					className="Checkbox"
-					checked={completed}
-					onChange={() => { handleStatus(id); }}
-					aria-describedby={describedBy}
-				/>
+				{selecting ? (
+					<input
+						id={checkboxId}
+						type="checkbox"
+						className="Checkbox Checkbox--select"
+						checked={selected}
+						onChange={() => { select(id); }}
+						aria-label={`Select "${text}"`}
+						aria-describedby={describedBy}
+					/>
+				) : (
+					<input
+						id={checkboxId}
+						type="checkbox"
+						className="Checkbox"
+						checked={completed}
+						onChange={() => { handleStatus(id); }}
+						aria-describedby={describedBy}
+					/>
+				)}
 				<div className="TodoBody">
 					<label htmlFor={checkboxId} className="TodoText">{text}</label>
 					{notes && <p className="TodoNotes" id={notesId}>{notes}</p>}
@@ -277,8 +397,52 @@ export const TodoItem = memo(function TodoItem({
 							</span>
 						</>
 					)}
+					{subtasks.length > 0 && (
+						<>
+							<button
+								type="button"
+								className={`StepsToggle${stepsDone === subtasks.length ? ' isDone' : ''}`}
+								aria-expanded={showSteps}
+								aria-controls={stepsId}
+								aria-label={`${String(stepsDone)}/${String(subtasks.length)} steps done, "${text}"`}
+								onClick={() => { setShowSteps((shown) => !shown); }}
+							>
+								<Icon name="checklist" width={13} height={13} />
+								{stepsDone}/{subtasks.length}
+								<Icon name="chevron" width={12} height={12} className="StepsToggle-chevron" />
+							</button>
+							{showSteps && (
+								<ul className="Steps" id={stepsId}>
+									{subtasks.map((step) => (
+										<li key={step.id} className={`Step${step.done ? ' isDone' : ''}`}>
+											<label>
+												<input
+													type="checkbox"
+													className="Checkbox Checkbox--small"
+													checked={step.done}
+													onChange={() => { toggleSubtask(id, step.id); }}
+												/>
+												<span>{step.text}</span>
+											</label>
+										</li>
+									))}
+								</ul>
+							)}
+						</>
+					)}
+					{overdue && !selecting && (
+						<span className="Snooze" role="group" aria-label={`Move "${text}"`}>
+							<button type="button" className="Snooze-button" aria-label={`Move "${text}" to today`} onClick={() => { reschedule(id, today); }}>
+								Today
+							</button>
+							<button type="button" className="Snooze-button" aria-label={`Move "${text}" to tomorrow`} onClick={() => { reschedule(id, addInterval(today, 'daily')); }}>
+								Tomorrow
+							</button>
+						</span>
+					)}
 				</div>
 			</div>
+			{!selecting && (
 			<div className="TodoActions">
 				{/* The names include the todo text so screen-reader users can tell rows apart. */}
 				<button
@@ -301,6 +465,7 @@ export const TodoItem = memo(function TodoItem({
 					<Icon name="trash" />
 				</button>
 			</div>
+			)}
 		</li>
 	);
 });

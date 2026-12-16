@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { Board } from './board';
 import { ALICE, FakeServer, fakeBackend } from './fake-cloud';
+import { loadOwner } from './cloud';
 import { ACTIVE, COMPLETED, EMPTY_FIELDS, STORAGE_KEY, toSaved, type Todo } from './todos';
 import { SIGNED_OUT_KEY } from './use-cloud-sync';
 
@@ -184,6 +185,68 @@ describe('sync', () => {
 		await user.click(button);
 		await user.click(button);
 		expect(screen.getByLabelText('Code from the email')).toBeInTheDocument();
+	});
+
+	it('deletes the account after asking, and this device keeps its list', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await addTodo(user, 'Keep me');
+		await waitFor(() => { expect(server.texts()).toEqual(['Keep me']); }, WAIT);
+
+		await user.click(screen.getByRole('button', { name: 'Delete account…' }));
+		expect(screen.getByRole('button', { name: 'Keep account' })).toHaveFocus();
+		await user.click(screen.getByRole('button', { name: 'Keep account' }));
+		expect(backend.deleteAccount).not.toHaveBeenCalled();
+		expect(screen.getByRole('button', { name: 'Delete account…' })).toHaveFocus();
+
+		await user.click(screen.getByRole('button', { name: 'Delete account…' }));
+		await user.click(screen.getByRole('button', { name: 'Delete account' }));
+		await waitFor(() => { expect(screen.getByLabelText('Email')).toBeInTheDocument(); }, WAIT);
+		expect(backend.deleteAccount).toHaveBeenCalledTimes(1);
+		expect(backend.signOut).toHaveBeenCalled();
+		expect(server.texts()).toEqual([]);
+		expect(rows()).toEqual(['Keep me']);
+		expect(loadOwner()).toBeNull();
+		// Still working as a list of its own.
+		await addTodo(user, 'Later');
+		expect(rows()).toEqual(['Keep me', 'Later']);
+		expect(server.texts()).toEqual([]);
+	});
+
+	it('signs out by itself, keeping its list, when the account was deleted on another device', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await addTodo(user, 'Mine');
+		await waitFor(() => { expect(server.texts()).toEqual(['Mine']); }, WAIT);
+
+		server.deleteAccount();
+		await addTodo(user, 'After');
+		expect(await screen.findByText(/^Your account was deleted on another device/, undefined, WAIT)).toBeInTheDocument();
+		expect(screen.getByLabelText('Email')).toBeInTheDocument();
+		expect(backend.signOut).toHaveBeenCalled();
+		expect(rows()).toEqual(['Mine', 'After']);
+		expect(loadOwner()).toBeNull();
+	});
+
+	it('stays signed in and says why when deleting the account fails', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		await openSync(user);
+		await waitFor(() => { expect(screen.getByText('All changes saved', { exact: false })).toBeInTheDocument(); }, WAIT);
+		server.failure = 'Failed to fetch';
+		await user.click(screen.getByRole('button', { name: 'Delete account…' }));
+		await user.click(screen.getByRole('button', { name: 'Delete account' }));
+		expect(await screen.findByRole('alert')).toHaveTextContent('Failed to fetch');
+		expect(screen.getByText('Signed in as', { exact: false })).toBeInTheDocument();
+		expect(backend.signOut).not.toHaveBeenCalled();
 	});
 
 	it('says it is offline rather than failing when there is no connection', async () => {

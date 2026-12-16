@@ -217,7 +217,7 @@ describe('reminders', () => {
 		seed([{ id: '1', text: 'Pay rent', status: 'Active', due: todayISO() }]);
 		render(<App />);
 		await openPanel(user);
-		await user.click(screen.getByRole('checkbox', { name: 'Remind me about tasks due today' }));
+		await user.click(screen.getByRole('checkbox', { name: 'Remind me about due tasks' }));
 
 		await waitFor(() => { expect(shown).toHaveLength(1); });
 		expect(shown[0]).toMatchObject({ title: '1 task due today', options: { body: 'Pay rent' } });
@@ -236,7 +236,7 @@ describe('reminders', () => {
 		stubNotification('denied');
 		render(<App />);
 		await openPanel(user);
-		const toggle = screen.getByRole('checkbox', { name: 'Remind me about tasks due today' });
+		const toggle = screen.getByRole('checkbox', { name: 'Remind me about due tasks' });
 		await user.click(toggle);
 		expect(toggle).not.toBeChecked();
 		expect(toggle).toHaveAccessibleDescription(/blocked for this site/);
@@ -248,7 +248,7 @@ describe('reminders', () => {
 		vi.stubGlobal('Notification', undefined);
 		render(<App />);
 		await openPanel(user);
-		expect(screen.getByRole('checkbox', { name: 'Remind me about tasks due today' })).toBeDisabled();
+		expect(screen.getByRole('checkbox', { name: 'Remind me about due tasks' })).toBeDisabled();
 	});
 });
 

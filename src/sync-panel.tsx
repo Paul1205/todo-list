@@ -1,4 +1,4 @@
-import { memo, useId, useState, type SubmitEvent } from 'react';
+import { memo, useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Icon } from './icons';
 import type { CloudSync, SyncStatus } from './use-cloud-sync';
 
@@ -34,6 +34,18 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 	const [code, setCode] = useState('');
 	const [busy, setBusy] = useState(false);
 	const [problem, setProblem] = useState<string | null>(null);
+	// Deleting the account asks once more before it happens.
+	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const deleteHintId = useId();
+	const deleteStartRef = useRef<HTMLButtonElement>(null);
+	// After "Keep account", focus goes back to the button that opened the question.
+	const refocusDeleteStart = useRef(false);
+	useEffect(() => {
+		if (!confirmingDelete && refocusDeleteStart.current) {
+			refocusDeleteStart.current = false;
+			deleteStartRef.current?.focus();
+		}
+	}, [confirmingDelete]);
 	const problemId = useId();
 	const hintId = useId();
 	const headingId = useId();
@@ -77,6 +89,14 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 		});
 	};
 
+	const deleteAccount = () => {
+		void attempt(async () => {
+			await cloud.deleteAccount();
+			setConfirmingDelete(false);
+			setStep({ name: 'email' });
+		});
+	};
+
 	const signOut = () => {
 		void attempt(async () => {
 			await cloud.signOut();
@@ -110,8 +130,30 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 								</button>
 							</div>
 							<p className="BackupPanel-hint" id={hintId}>Signing out removes the list from this device. It stays in your account.</p>
+							{confirmingDelete ? (
+								<div className="DangerZone" role="group" aria-labelledby={deleteHintId}>
+									<p className="BackupPanel-text" id={deleteHintId}>
+										<strong>Delete your account and the list saved in it?</strong> This cannot be undone. This device keeps
+										its copy of the list; other devices keep theirs and stop syncing.
+									</p>
+									<div className="BackupPanel-actions">
+										<button type="button" className="Button Button--danger Button--small" onClick={deleteAccount} disabled={busy}>
+											Delete account
+										</button>
+										<button type="button" className="Button Button--ghost Button--small" onClick={() => { refocusDeleteStart.current = true; setConfirmingDelete(false); }} disabled={busy} autoFocus>
+											Keep account
+										</button>
+									</div>
+								</div>
+							) : (
+								<button ref={deleteStartRef} type="button" className="Button Button--ghost Button--small DangerZone-start" onClick={() => { setConfirmingDelete(true); setProblem(null); }}>
+									Delete account…
+								</button>
+							)}
 						</>
 					) : step.name === 'email' ? (
+						<>
+						{cloud.notice && <p className="BackupPanel-text SyncPanel-notice" role="status">{cloud.notice}</p>}
 						<form className="SyncPanel-form" onSubmit={sendEmail} aria-describedby={hintId}>
 							<p className="BackupPanel-text" id={hintId}>
 								Sign in to save your todos to your account and use them on all your devices. The todos on this device
@@ -134,6 +176,7 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 								</button>
 							</div>
 						</form>
+						</>
 					) : (
 						<form className="SyncPanel-form" onSubmit={submitCode}>
 							<p className="BackupPanel-text" id={hintId}>

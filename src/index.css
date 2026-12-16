@@ -241,6 +241,36 @@ button:disabled {
 	color: var(--text);
 }
 
+.Button--danger {
+	border: 1px solid var(--danger);
+	background: var(--danger-soft);
+	color: var(--danger);
+}
+
+.Button--danger:hover:not(:disabled) {
+	background: var(--surface);
+}
+
+.SyncPanel-notice {
+	padding: 0.5rem 0.75rem;
+	border-radius: var(--radius-small);
+	background: var(--surface-sunken);
+	color: var(--text);
+}
+
+.DangerZone {
+	display: grid;
+	gap: 0.5rem;
+	padding: 0.75rem;
+	border: 1px solid var(--danger);
+	border-radius: var(--radius-small);
+}
+
+.DangerZone-start {
+	justify-self: start;
+	color: var(--danger);
+}
+
 .IconButton--danger:hover {
 	background: var(--danger-soft);
 	color: var(--danger);
@@ -461,11 +491,13 @@ input::placeholder {
 
 /* An empty date field shows "Due date"; the (invisible) input still covers the pill, so a click
    opens the picker, and it reappears as soon as it has focus. */
-.Field--date:not(.hasValue):not(:focus-within) .Field-placeholder {
+.Field--date:not(.hasValue):not(:focus-within) .Field-placeholder,
+.Field--time:not(.hasValue):not(:focus-within) .Field-placeholder {
 	display: inline;
 }
 
-.Field--date:not(.hasValue):not(:focus-within) input {
+.Field--date:not(.hasValue):not(:focus-within) input,
+.Field--time:not(.hasValue):not(:focus-within) input {
 	position: absolute;
 	inset: 0;
 	width: 100%;
@@ -501,8 +533,149 @@ input::placeholder {
 	margin: -0.25rem 0 0.75rem;
 }
 
+/* Selection mode */
+
+.ViewOptions-select {
+	margin-left: auto;
+	font: inherit;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.ViewOptions-select[aria-pressed='true'] {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+	color: var(--accent);
+}
+
+.BulkBar {
+	position: sticky;
+	top: 0.5rem;
+	z-index: 5;
+	display: grid;
+	gap: 0.5rem;
+	margin-bottom: 0.75rem;
+	padding: 0.625rem 0.75rem;
+	border: 1px solid var(--accent);
+	border-radius: var(--radius);
+	background: var(--surface);
+	box-shadow: var(--shadow);
+}
+
+.BulkBar-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.375rem;
+}
+
+.BulkBar-count {
+	margin-right: auto;
+	font-size: 0.875rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.BulkBar .Button--ghost {
+	border-color: var(--border);
+}
+
+.BulkBar-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.375rem;
+	height: 2rem;
+	padding-left: 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-small);
+	color: var(--muted);
+}
+
+.BulkBar-tag input {
+	width: 5.5rem;
+	min-width: 0;
+	border: 0;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.8125rem;
+}
+
+.BulkBar-tag input:focus-visible {
+	outline: none;
+}
+
+.BulkBar-tag:focus-within {
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.BulkBar-tag .Button {
+	border: 0;
+	border-left: 1px solid var(--border);
+	border-radius: 0 var(--radius-small) var(--radius-small) 0;
+}
+
+.BulkBar-delete:not(:disabled) {
+	color: var(--danger);
+}
+
+.Checkbox.Checkbox--select {
+	border-radius: 6px;
+}
+
+.TodoItem.isSelected {
+	background: var(--accent-soft);
+}
+
 .Field-label {
 	color: var(--muted);
+}
+
+/* What the new todo's text was read as: "Due Friday", "High priority" */
+
+.QuickChips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.375rem;
+	margin: 0.5rem 0 0 1.75rem;
+}
+
+.QuickChips:empty {
+	display: none;
+}
+
+.QuickChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3rem;
+	height: 1.75rem;
+	padding: 0 0.125rem 0 0.625rem;
+	border-radius: 999px;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 0.75rem;
+	font-weight: 600;
+}
+
+.QuickChip-remove {
+	display: inline-grid;
+	place-items: center;
+	width: 1.5rem;
+	height: 1.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	font-size: 1rem;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.QuickChip-remove:hover {
+	background: var(--surface);
 }
 
 .TodoForm-hint {
@@ -586,6 +759,10 @@ input::placeholder {
 }
 
 .Segment {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	white-space: nowrap;
 	height: 1.875rem;
 	padding: 0 0.875rem;
 	border: 0;
@@ -599,6 +776,20 @@ input::placeholder {
 
 .Segment:hover {
 	color: var(--text);
+}
+
+.Segment-count {
+	display: inline-grid;
+	place-items: center;
+	min-width: 1.125rem;
+	height: 1.125rem;
+	margin-left: 0.375rem;
+	padding: 0 0.3rem;
+	border-radius: 999px;
+	background: var(--accent);
+	color: var(--accent-text);
+	font-size: 0.6875rem;
+	font-variant-numeric: tabular-nums;
 }
 
 .Segment[aria-pressed='true'] {
@@ -752,6 +943,53 @@ input::placeholder {
 
 .Chip--tag {
 	border-style: dashed;
+}
+
+/* Overdue rows: move to today or tomorrow */
+
+.Snooze {
+	display: flex;
+	gap: 0.375rem;
+	margin-top: 0.375rem;
+}
+
+.Snooze-button {
+	height: 1.5rem;
+	min-width: 1.5rem;
+	padding: 0 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: var(--surface);
+	color: var(--text);
+	font: inherit;
+	font-size: 0.75rem;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.Snooze-button:hover {
+	background: var(--surface-sunken);
+	border-color: var(--border-strong);
+}
+
+.OverdueBar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 0.625rem 1rem;
+	border-bottom: 1px solid var(--border);
+	background: var(--danger-soft);
+	color: var(--danger);
+	font-size: 0.8125rem;
+	font-weight: 600;
+}
+
+.OverdueBar .Button {
+	border-color: var(--border);
+	background: var(--surface);
+	color: var(--text);
 }
 
 .TodoNotes {
@@ -908,6 +1146,132 @@ input::placeholder {
 
 .TodoEditTags input:focus-visible {
 	outline: none;
+}
+
+/* Checklist: in the edit form, and shown under a row */
+
+.StepsEditor {
+	flex: 1 1 100%;
+	min-width: 0;
+	margin: 0;
+	padding: 0.5rem 0.75rem 0.625rem;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-small);
+	background: var(--surface);
+}
+
+.StepsEditor legend {
+	padding: 0 0.25rem;
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-weight: 600;
+}
+
+.StepsEditor-list {
+	display: grid;
+	gap: 0.125rem;
+	margin: 0 0 0.25rem;
+	padding: 0;
+	list-style: none;
+}
+
+.StepsEditor-item,
+.StepsEditor-add {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+}
+
+.StepsEditor-add {
+	color: var(--muted);
+	padding-left: 0.125rem;
+}
+
+.StepsEditor-input {
+	flex: 1;
+	min-width: 0;
+	height: 2rem;
+	padding: 0 0.375rem;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text);
+	font: inherit;
+	font-size: 0.875rem;
+}
+
+.StepsEditor-input:hover {
+	border-color: var(--border);
+}
+
+.StepsEditor-input:focus-visible {
+	outline: none;
+	border-color: var(--accent);
+	box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.IconButton--small {
+	width: 2rem;
+	height: 2rem;
+}
+
+.StepsToggle {
+	display: inline-flex;
+	align-self: flex-start;
+	width: fit-content;
+	align-items: center;
+	gap: 0.3rem;
+	height: 1.5rem;
+	margin-top: 0.375rem;
+	padding: 0 0.5rem;
+	border: 1px solid var(--border);
+	border-radius: 999px;
+	background: transparent;
+	color: var(--muted);
+	font: inherit;
+	font-size: 0.75rem;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	cursor: pointer;
+}
+
+.StepsToggle:hover {
+	color: var(--text);
+	border-color: var(--border-strong);
+}
+
+.StepsToggle.isDone {
+	color: var(--accent);
+}
+
+.StepsToggle-chevron {
+	transition: transform 150ms ease;
+}
+
+.StepsToggle[aria-expanded='true'] .StepsToggle-chevron {
+	transform: rotate(180deg);
+}
+
+.Steps {
+	display: grid;
+	gap: 0.125rem;
+	margin: 0.375rem 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.Step label {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 1.75rem;
+	font-size: 0.875rem;
+	cursor: pointer;
+}
+
+.Step.isDone span {
+	color: var(--muted);
+	text-decoration: line-through;
 }
 
 textarea::placeholder {
@@ -1244,6 +1608,7 @@ kbd {
 	}
 
 	.Segment {
-		flex: 1;
+		flex: 1 1 auto;
+		padding: 0 0.5rem;
 	}
 }

@@ -2,7 +2,7 @@
 -- are refused when another device saved first, signed-out visitors get nothing, and realtime is on.
 -- Each check raises an error (stopping the run) if it fails, and prints "ok: ..." if it passes.
 set client_min_messages = notice;
-insert into auth.users values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222');
+insert into auth.users values ('11111111-1111-1111-1111-111111111111'), ('22222222-2222-2222-2222-222222222222'), ('33333333-3333-3333-3333-333333333333');
 \set A '11111111-1111-1111-1111-111111111111'
 \set B '22222222-2222-2222-2222-222222222222'
 create function pg_temp.expect(ok boolean, what text) returns void language plpgsql as $$
@@ -47,3 +47,59 @@ select pg_temp.expect((select count(*) from pg_publication_tables where pubname=
 -- Deleting a user deletes their list
 delete from auth.users where id = :'B';
 select pg_temp.expect((select count(*) from public.todo_lists) = 1, 'list removed with its user');
+
+-- Push subscriptions
+\set E1 'https://push.example/one'
+set role authenticated; select set_config('request.jwt.claim.sub', :'A', false);
+select public.save_push_subscription(:'E1', 'key', 'secret', 'Europe/Berlin');
+select public.save_push_subscription(:'E1', 'key2', 'secret2', 'America/New_York'); -- again: updates
+do $$ begin perform count(*) from public.push_subscriptions; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: users cannot read subscriptions'; end $$;
+do $$ begin perform public.save_push_subscription('https://push.example/two', 'k', 's', 'Mars/Olympus'); raise exception 'no error';
+  exception when invalid_parameter_value then raise notice 'ok: unknown time zone rejected'; end $$;
+do $$ begin perform public.save_push_subscription('http://push.example/two', 'k', 's', 'UTC'); raise exception 'no error';
+  exception when check_violation then raise notice 'ok: endpoint must be https'; end $$;
+do $$ begin perform * from public.reminder_runner; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: users cannot read the scheduler secret'; end $$;
+reset role;
+select pg_temp.expect((select count(*) from public.push_subscriptions where user_id = :'A' and time_zone = 'America/New_York' and p256dh = 'key2') = 1, 'A saves a subscription, and saving again updates it');
+select pg_temp.expect((select count(*) from public.reminder_runner where secret is not null) = 1, 'the scheduler has a secret');
+update public.push_subscriptions set sent = '{x}', last_digest = '2026-12-15';
+insert into auth.users values ('44444444-4444-4444-4444-444444444444');
+set role authenticated; select set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444444', false);
+select public.delete_push_subscription(:'E1');
+reset role;
+select pg_temp.expect((select user_id from public.push_subscriptions where endpoint = :'E1') = :'A', 'another user cannot delete A''s subscription');
+set role authenticated;
+select public.save_push_subscription(:'E1', 'k', 's', 'UTC');
+reset role;
+select pg_temp.expect((select user_id = '44444444-4444-4444-4444-444444444444' and sent = '{}' and last_digest is null from public.push_subscriptions where endpoint = :'E1'),
+	'a browser moving to another account starts afresh');
+set role authenticated;
+select public.delete_push_subscription(:'E1');
+reset role;
+select pg_temp.expect((select count(*) from public.push_subscriptions) = 0, 'the owner deletes their subscription');
+set role authenticated; select set_config('request.jwt.claim.sub', :'A', false);
+select public.save_push_subscription('https://push.example/' || n, 'k', 's', 'UTC') from generate_series(1, 22) n;
+reset role;
+select pg_temp.expect((select count(*) from public.push_subscriptions where user_id = :'A') = 20, 'at most 20 devices each');
+set role anon;
+do $$ begin perform public.save_push_subscription('https://push.example/x', 'k', 's', 'UTC'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: anon cannot subscribe'; end $$;
+reset role;
+
+-- Deleting your own account
+set role anon;
+do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot delete an account'; end $$;
+set role authenticated; select set_config('request.jwt.claim.sub', '', false);
+do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: no user id, nothing deleted'; end $$;
+select set_config('request.jwt.claim.sub', :'A', false);
+select public.delete_my_account();
+reset role;
+select pg_temp.expect((select count(*) from auth.users where id = :'A') = 0, 'A deleted their own account');
+select pg_temp.expect((select count(*) from public.todo_lists where user_id = :'A') = 0, 'and their list with it');
+select pg_temp.expect((select count(*) from public.push_subscriptions where user_id = :'A') = 0, 'and their devices'' subscriptions');
+select pg_temp.expect((select count(*) from auth.users) >= 1, 'other users untouched');
+-- A device still holding A's session cannot bring the list back
+set role authenticated;
+do $$ begin perform public.save_todo_list(0, '[]'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: a deleted account cannot save'; end $$;
+reset role;

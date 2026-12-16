@@ -8,6 +8,10 @@ interface TodoListProps extends TodoItemHandlers {
 	today: string;
 	/** False while the list is sorted: dragging would not match the saved order. */
 	canReorder: boolean;
+	/** Selection mode, the selected ids, and how to select or unselect one. */
+	selecting: boolean;
+	selected: ReadonlySet<string>;
+	select: (id: string) => void;
 	/** Shown when `todos` is empty, e.g. because the filter hides every todo. */
 	emptyMessage: string | null;
 	/** Move a todo to where `targetId` is now. */
@@ -47,7 +51,7 @@ function offsetFor(drag: Drag | null, index: number): number {
 	return 0;
 }
 
-export const TodoList = memo(function TodoList({ todos, today, canReorder, emptyMessage, remove, handleStatus, editTodo, handleSave, focusNewTodo, move, announce }: TodoListProps) {
+export const TodoList = memo(function TodoList({ todos, today, canReorder, selecting, selected, select, emptyMessage, remove, handleStatus, editTodo, handleSave, toggleSubtask, reschedule, focusNewTodo, move, announce }: TodoListProps) {
 	const listRef = useRef<HTMLUListElement>(null);
 	// The drag lives in a ref, read by the pointer handlers, and is mirrored to state for rendering.
 	const dragRef = useRef<Drag | null>(null);
@@ -136,11 +140,16 @@ export const TodoList = memo(function TodoList({ todos, today, canReorder, empty
 						key={todo.id}
 						todo={todo}
 						today={today}
-						canReorder={canReorder}
+						canReorder={canReorder && !selecting}
+						selecting={selecting}
+						selected={selected.has(todo.id)}
+						select={select}
 						remove={remove}
 						handleStatus={handleStatus}
 						editTodo={editTodo}
 						handleSave={handleSave}
+						reschedule={reschedule}
+						toggleSubtask={toggleSubtask}
 						focusNewTodo={focusNewTodo}
 						moveBy={moveBy}
 						dragStart={dragStart}

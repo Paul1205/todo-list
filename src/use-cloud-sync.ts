@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
-import { forgetDevice, syncDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
+import { detachDevice, forgetDevice, syncDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
 import { sameTodos } from './merge';
 import { readSavedTodos, type Todo, type TodoAction } from './todos';
+import { deviceEndpoint } from './push';
+import { PUSH_KEY } from './reminders';
 
 /** How long to wait after the last change before saving, so typing or dragging sends one request. */
 export const SYNC_DELAY_MS = 600;
@@ -24,12 +26,19 @@ export interface CloudSync {
 	status: SyncStatus;
 	/** Why the last sync failed, when status is 'error'. */
 	error: string | null;
+	/** Something to tell a signed-out user, e.g. that the account was deleted on another device. */
+	notice: string | null;
 	sendSignInEmail: (email: string) => Promise<void>;
 	verifyCode: (email: string, code: string) => Promise<void>;
 	/** Saves pending changes, signs out and clears the list from this device. Throws if it cannot save. */
 	signOut: () => Promise<void>;
+	/** Deletes the account and its saved list, then signs out; this device keeps its list. Throws if it fails. */
+	deleteAccount: () => Promise<void>;
 	syncNow: () => void;
 }
+
+/** What the database says when a device saves to an account deleted elsewhere (see supabase/schema.sql). */
+const ACCOUNT_DELETED = /account was deleted/i;
 
 function messageOf(error: unknown): string {
 	return error instanceof Error && error.message ? error.message : 'Something went wrong.';
@@ -40,10 +49,20 @@ function messageOf(error: unknown): string {
  * stays the one the app works with, so everything still works offline; changes are merged both
  * ways whenever there is a connection.
  */
+/** This device no longer gets push reminders for the account. */
+function forgetPush(): void {
+	try {
+		localStorage.removeItem(PUSH_KEY);
+	} catch {
+		// Storage unavailable.
+	}
+}
+
 export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispatch: Dispatch<TodoAction>): CloudSync {
 	const [user, setUser] = useState<CloudUser | null | undefined>(backend ? undefined : null);
 	const [status, setStatus] = useState<SyncStatus>('idle');
 	const [error, setError] = useState<string | null>(null);
+	const [notice, setNotice] = useState<string | null>(null);
 
 	const todosRef = useRef(todos);
 	useLayoutEffect(() => {
@@ -98,6 +117,20 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 				setError(null);
 				return true;
 			} catch (caught) {
+				const gone = userRef.current;
+				if (gone && ACCOUNT_DELETED.test(messageOf(caught))) {
+					// Deleted on another device: nothing here can be saved to it any more. Keep the list
+					// as this device's own and sign out, rather than fail on every change from now on.
+					userRef.current = null;
+					detachDevice(gone.id);
+					forgetPush();
+					void backend.signOut().catch(() => undefined);
+					setUser(null);
+					setStatus('idle');
+					setError(null);
+					setNotice('Your account was deleted on another device, so this device stopped syncing. Its list is still here.');
+					return false;
+				}
 				if (navigator.onLine) {
 					setStatus('error');
 					setError(messageOf(caught));
@@ -176,6 +209,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 
 	const sendSignInEmail = useCallback(async (email: string) => {
 		if (!backend) return;
+		setNotice(null);
 		await backend.sendSignInEmail(email);
 	}, [backend]);
 
@@ -209,6 +243,14 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 				cleared = true;
 			}
 			if (!cleared) throw new Error(failed);
+			// This device should no longer get the account's reminders.
+			try {
+				const endpoint = await deviceEndpoint();
+				if (endpoint) await backend.deletePushDevice(endpoint);
+			} catch {
+				// The server forgets it once its push service says it is gone; nothing to tell here.
+			}
+			forgetPush();
 			try {
 				await backend.signOut();
 				return null;
@@ -233,6 +275,32 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		setUser(null);
 	}, [backend, sync, dispatch]);
 
+	const deleteAccount = useCallback(async () => {
+		const current = userRef.current;
+		if (!backend || !current) return;
+		// Holding the lock, so no sync puts the list back in between. If the request fails, nothing
+		// changed and the error says why.
+		await withSyncLock(async () => {
+			await backend.deleteAccount();
+			userRef.current = null;
+			detachDevice(current.id);
+			forgetPush();
+		});
+		try {
+			// The session belongs to an account that no longer exists: forget it here.
+			await backend.signOut();
+		} catch {
+			// Nothing to do: the account is gone either way, and the session dies with it.
+		}
+		try {
+			localStorage.setItem(SIGNED_OUT_KEY, current.id);
+			localStorage.removeItem(SIGNED_OUT_KEY);
+		} catch {
+			// Other tabs find out when their next sync is refused.
+		}
+		setUser(null);
+	}, [backend]);
+
 	const syncNow = useCallback(() => { void sync(); }, [sync]);
 
 	// A change waiting for its delay counts as syncing, so the status never says "saved" early.
@@ -244,9 +312,11 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		user,
 		status: shown,
 		error: shown === 'error' ? error : null,
+		notice: userId === null ? notice : null,
 		sendSignInEmail,
 		verifyCode,
 		signOut,
+		deleteAccount,
 		syncNow,
 	};
 }

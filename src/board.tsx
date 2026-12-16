@@ -9,12 +9,14 @@ import { Icon } from './icons';
 import { useToday } from './use-today';
 import { isLetter, isTyping } from './keys';
 import { TodoViewOptions } from './todo-view-options';
-import { describeDue, dateFromISO } from './dates';
+import { addInterval, describeDue, dateFromISO } from './dates';
 import {
 	ACTIVE,
 	STORAGE_KEY,
 	allTags,
 	filterTodos,
+	isDueBy,
+	isOverdue,
 	loadTodos,
 	parseTodos,
 	removedBy,
@@ -25,6 +27,7 @@ import {
 	type Todo,
 	type TodoAction,
 	type TodoFields,
+	normalizeTag,
 } from './todos';
 import { useSort } from './use-sort';
 import { BackupPanel } from './backup-panel';
@@ -34,6 +37,7 @@ import type { CloudBackend } from './cloud';
 import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
+import { BulkBar } from './bulk-bar';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
@@ -63,6 +67,10 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const [tag, setTag] = useState<string | null>(null);
 	const [sort, setSort] = useSort();
 	const [undo, setUndo] = useState<Undo | null>(null);
+	// Selection mode: the row checkboxes select todos for the bulk bar. UI state only.
+	const [selecting, setSelecting] = useState(false);
+	const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+	const selectButtonRef = useRef<HTMLButtonElement>(null);
 	const [announcement, setAnnouncement] = useState('');
 	// The current list, for callbacks that must stay stable for memo'd rows.
 	const todosRef = useRef(todos);
@@ -120,6 +128,35 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 		target?.focus();
 	}, [todos]);
 
+	const stopSelecting = useCallback(() => {
+		setSelecting(false);
+		setSelected(new Set());
+		selectButtonRef.current?.focus();
+	}, []);
+	const startSelecting = useCallback(() => {
+		setSelected(new Set());
+		setSelecting(true);
+	}, []);
+	const select = useCallback((id: string) => {
+		setSelected((current) => {
+			const next = new Set(current);
+			if (!next.delete(id)) next.add(id);
+			return next;
+		});
+	}, []);
+
+	// Esc leaves selection mode, unless it is closing something else first.
+	useEffect(() => {
+		if (!selecting) return;
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			if (event.target instanceof HTMLInputElement && event.target.type === 'text') return;
+			stopSelecting();
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => { window.removeEventListener('keydown', onKeyDown); };
+	}, [selecting, stopSelecting]);
+
 	// Keyboard shortcuts, ignored while typing in a field.
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
@@ -168,6 +205,26 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const editTodo = useCallback((id: string, isEditable: boolean) => { dispatch({ type: 'setEditable', id, isEditable }); }, []);
 	const handleSave = useCallback((id: string, fields: TodoFields) => { dispatch({ type: 'save', id, ...fields }); }, []);
 	const move = useCallback((id: string, targetId: string) => { dispatch({ type: 'move', id, targetId }); }, []);
+
+	/** Moves todos to a new date, offering Undo, and keeps focus on the first one's row if it stays. */
+	const rescheduleMany = useCallback((ids: string[], due: string) => {
+		const moved = todosRef.current.filter((todo) => ids.includes(todo.id));
+		const first = moved[0];
+		if (!first) return;
+		dispatch({ type: 'reschedule', dues: Object.fromEntries(moved.map((todo) => [todo.id, due])) });
+		const when = due === todayRef.current ? 'today' : 'tomorrow';
+		const what = moved.length === 1 ? `"${first.text}"` : `${String(moved.length)} todos`;
+		focusAfterUndo.current = first.id;
+		setAnnouncement(`Moved ${what} to ${when}.`);
+		setUndo({
+			message: `Moved ${what} to ${when}`,
+			action: { type: 'reschedule', dues: Object.fromEntries(moved.map((todo) => [todo.id, todo.due])) },
+			undone: moved.length === 1 ? 'Due date restored.' : 'Due dates restored.',
+			focusId: first.id,
+		});
+	}, []);
+	const toggleSubtask = useCallback((id: string, subtaskId: string) => { dispatch({ type: 'toggleSubtask', id, subtaskId }); }, []);
+	const reschedule = useCallback((id: string, due: string) => { rescheduleMany([id], due); }, [rescheduleMany]);
 	const clearCompleted = useCallback(() => {
 		const removed = removedBy(todosRef.current, { type: 'clearCompleted' });
 		dispatch({ type: 'clearCompleted' });
@@ -194,9 +251,9 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const focusNewTodo = useCallback(() => { newTodoRef.current?.focus(); }, []);
 	const dismissUndo = useCallback(() => { setUndo(null); }, []);
 
-	const reminders = useReminders(todos, today);
 	const storage = usePersistentStorage(todos.length > 0);
 	const sync = useCloudSync(cloud, todos, dispatch);
+	const reminders = useReminders(todos, today, { backend: cloud, userId: sync.user === undefined ? undefined : sync.user?.id ?? null });
 
 	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
 	const completedTodos = todos.length - activeTodos;
@@ -206,9 +263,44 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const activeTag = tag !== null && tags.includes(tag) ? tag : null;
 	const trimmedQuery = query.trim();
 	const tagged = activeTag ? ` tagged #${activeTag}` : '';
+	const dueTodos = todos.filter((todo) => isDueBy(todo, today));
+	const overdueIds = dueTodos.filter((todo) => isOverdue(todo, today)).map((todo) => todo.id);
+	const kind = filter === 'All' || filter === 'Today' ? '' : `${filter.toLowerCase()} `;
+	const scope = filter === 'Today' ? ' due today' : '';
 	const emptyMessage = trimmedQuery
-		? `No ${filter === 'All' ? '' : `${filter.toLowerCase()} `}todos${tagged} match "${trimmedQuery}".`
-		: `No ${filter.toLowerCase()} todos${tagged}.`;
+		? `No ${kind}todos${scope}${tagged} match "${trimmedQuery}".`
+		: filter === 'Today' && !activeTag ? 'Nothing due today.' : `No ${kind}todos${scope}${tagged}.`;
+	// Today shows what is overdue first, whatever order the list is in.
+	const viewSort = filter === 'Today' && sort === 'manual' ? 'due' : sort;
+	const shown = sortTodos(filterTodos(todos, filter, query, activeTag, today), viewSort);
+	// Bulk actions apply to the selected todos still on screen, never to ones a filter hides.
+	const chosen = shown.filter((todo) => selected.has(todo.id));
+	const chosenIds = chosen.map((todo) => todo.id);
+	const what = chosen.length === 1 ? `"${chosen[0]?.text ?? ''}"` : `${String(chosen.length)} todos`;
+
+	const bulkComplete = () => {
+		const changed = chosen.filter((todo) => todo.status === ACTIVE);
+		if (changed.length === 0) return;
+		dispatch({ type: 'completeMany', ids: changed.map((todo) => todo.id), today });
+		setAnnouncement(`Completed ${what}.`);
+		setUndo({ message: `Completed ${what}`, action: { type: 'putMany', todos: changed }, undone: 'Todos put back.', focusId: null });
+	};
+	const bulkMove = (when: 'today' | 'tomorrow') => {
+		rescheduleMany(chosenIds, when === 'today' ? today : addInterval(today, 'daily'));
+	};
+	const bulkTag = (raw: string) => {
+		const tagName = normalizeTag(raw);
+		dispatch({ type: 'tagMany', ids: chosenIds, tag: tagName });
+		setAnnouncement(`Tagged ${what} #${tagName}.`);
+		setUndo({ message: `Tagged ${what} #${tagName}`, action: { type: 'putMany', todos: chosen }, undone: 'Tags put back.', focusId: null });
+	};
+	const bulkDelete = () => {
+		const removed = removedBy(todos, { type: 'removeMany', ids: chosenIds });
+		dispatch({ type: 'removeMany', ids: chosenIds });
+		setAnnouncement(`Deleted ${what}.`);
+		setUndo({ message: `Deleted ${what}`, action: { type: 'restore', removed }, undone: 'Todos restored.', focusId: chosenIds[0] ?? null });
+		stopSelecting();
+	};
 
 	return (
 		<div className="Board">
@@ -247,13 +339,39 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 				</span>
 			</div>
 
-			<TodoForm addTodo={addTodo} inputRef={newTodoRef} />
+			<TodoForm addTodo={addTodo} today={today} inputRef={newTodoRef} />
 
 			<div className="Toolbar">
-				<TodoFilters filter={filter} setFilter={setFilter} />
+				<TodoFilters filter={filter} setFilter={setFilter} counts={{ Today: dueTodos.length }} />
 				<TodoSearch query={query} setQuery={setQuery} inputRef={searchRef} />
 			</div>
-			<TodoViewOptions sort={sort} setSort={setSort} tags={tags} tag={activeTag} setTag={setTag} />
+			<TodoViewOptions sort={sort} setSort={setSort} tags={tags} tag={activeTag} setTag={setTag}>
+				{todos.length > 0 && (
+					<button
+						ref={selectButtonRef}
+						type="button"
+						className="Field ViewOptions-select"
+						aria-pressed={selecting}
+						onClick={selecting ? stopSelecting : startSelecting}
+					>
+						<Icon name="check" width={15} height={15} />
+						Select
+					</button>
+				)}
+			</TodoViewOptions>
+			{selecting && (
+				<BulkBar
+					count={chosen.length}
+					shown={shown.length}
+					selectAll={() => { setSelected(new Set(shown.map((todo) => todo.id))); }}
+					selectNone={() => { setSelected(new Set()); }}
+					complete={bulkComplete}
+					moveTo={bulkMove}
+					addTag={bulkTag}
+					remove={bulkDelete}
+					done={stopSelecting}
+				/>
+			)}
 
 			<section className="Card ListCard" aria-label="Todos">
 				{todos.length === 0 ? (
@@ -263,19 +381,34 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 						<p className="EmptyState-text">Add a task above to get started.</p>
 					</div>
 				) : (
+					<>
+					{filter === 'Today' && overdueIds.length > 0 && (
+						<div className="OverdueBar">
+							<span>{overdueIds.length} overdue</span>
+							<button type="button" className="Button Button--ghost Button--small" onClick={() => { rescheduleMany(overdueIds, today); }}>
+								Move all to today
+							</button>
+						</div>
+					)}
 					<TodoList
-						todos={sortTodos(filterTodos(todos, filter, query, activeTag), sort)}
+						todos={shown}
 						today={today}
-						canReorder={sort === 'manual'}
+						canReorder={viewSort === 'manual'}
+						selecting={selecting}
+						selected={selected}
+						select={select}
 						emptyMessage={emptyMessage}
 						remove={remove}
 						handleStatus={toggle}
 						editTodo={editTodo}
 						handleSave={handleSave}
+						reschedule={reschedule}
+						toggleSubtask={toggleSubtask}
 						focusNewTodo={focusNewTodo}
 						move={move}
 						announce={setAnnouncement}
 					/>
+					</>
 				)}
 				<footer className="ListFooter">
 					<p className="Counts">

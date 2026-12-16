@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { clockIn, digestMessage, planReminders } from '../supabase/functions/_shared/reminders';
+import type { CloudBackend } from './cloud';
+import { pushSupported, subscribeDevice, unsubscribeDevice } from './push';
 import { ACTIVE, type Todo } from './todos';
 
 export const REMINDERS_KEY = 'todo-list.reminders';
@@ -34,19 +37,11 @@ export function dueTodos(todos: Todo[], today: string): Todo[] {
 }
 
 export function reminderMessage(due: Todo[], today: string): { title: string; body: string } {
-	const overdue = due.filter((todo) => todo.due !== null && todo.due < today).length;
-	const dueToday = due.length - overdue;
-	const count = (n: number) => `${String(n)} ${n === 1 ? 'task' : 'tasks'}`;
-	const title = [dueToday > 0 ? `${count(dueToday)} due today` : null, overdue > 0 ? `${count(overdue)} overdue` : null]
-		.filter(Boolean)
-		.join(', ');
-	const names = due.slice(0, 3).map((todo) => todo.text);
-	const more = due.length > names.length ? ` and ${String(due.length - names.length)} more` : '';
-	return { title: title.charAt(0).toUpperCase() + title.slice(1), body: names.join(', ') + more };
+	return digestMessage(due, today);
 }
 
-async function notify(title: string, body: string): Promise<void> {
-	const options: NotificationOptions = { body, tag: 'todo-list-due', icon: `${import.meta.env.BASE_URL}icon-192.png` };
+async function notify(title: string, body: string, tag: string): Promise<void> {
+	const options: NotificationOptions = { body, tag, icon: `${import.meta.env.BASE_URL}icon-192.png` };
 	try {
 		// Mobile Chrome only allows notifications from a service worker.
 		const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
@@ -57,23 +52,122 @@ async function notify(title: string, body: string): Promise<void> {
 	}
 }
 
+/** Set while this device gets push reminders, so it does not also remind locally. */
+export const PUSH_KEY = 'todo-list.push';
+/** Timed reminders this tab already showed (planReminders keys). */
+const SHOWN_KEY = 'todo-list.reminded-times';
+
+/** Whether this device gets reminders while the app is closed, and if not, why. */
+export type PushState =
+	| 'no-server' // sync is not set up, or the server has no push reminders
+	| 'signed-out'
+	| 'unsupported'
+	| 'off'
+	| 'connecting'
+	| 'on'
+	| 'error';
+
+interface PushOptions {
+	backend: CloudBackend | null;
+	/** The signed-in user; undefined while that is still being found out. */
+	userId: string | null | undefined;
+}
+
+function readList(key: string): string[] {
+	try {
+		const parsed: unknown = JSON.parse(read(key) ?? '[]');
+		return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+	} catch {
+		return [];
+	}
+}
+
 /**
- * A once-a-day notification about tasks due today or overdue. Browsers only run this page while
- * it is open (in a tab, or as an installed app), so a reminder comes when the app is opened, or at
- * midnight if it is left open; true push reminders would need a server.
+ * Reminders: a once-a-day summary of tasks due today or overdue, and a reminder at each todo's
+ * time. While the app is open, it shows them itself. When signed in to sync and the server has
+ * push reminders (see the README), the device also subscribes to push, and the server sends them
+ * even while the app is closed; it then stops reminding locally, so nothing comes twice.
  */
-export function useReminders(todos: Todo[], today: string) {
+export function useReminders(todos: Todo[], today: string, { backend, userId }: PushOptions = { backend: null, userId: null }) {
 	const [enabled, setEnabled] = useState(() => read(REMINDERS_KEY) === 'on');
 	const [permission, setPermission] = useState<ReminderPermission>(permissionNow);
+	// What the last attempt to subscribe found, for the user it was made for.
+	const [attempt, setAttempt] = useState<{ userId: string; state: 'on' | 'no-server' | 'error'; error: string | null } | null>(null);
+	// Remembered from last time, so a reload does not remind locally before push is confirmed.
+	const [pushWasOn, setPushWasOn] = useState(() => read(PUSH_KEY) === 'on');
+	const active = enabled && permission === 'granted';
+	const canPush = backend !== null && typeof userId === 'string' && pushSupported() && active;
+	const push: PushState = !backend
+		? 'no-server'
+		: !pushSupported()
+			? 'unsupported'
+			: !userId
+				? userId === undefined ? 'connecting' : 'signed-out'
+				: !active
+					? 'off'
+					: attempt?.userId === userId ? attempt.state : 'connecting';
+	const pushError = push === 'error' ? attempt?.error ?? null : null;
+	const pushOn = push === 'on' || (pushWasOn && push === 'connecting');
+	const rememberPush = useCallback((on: boolean) => {
+		write(PUSH_KEY, on ? 'on' : null);
+		setPushWasOn(on);
+	}, []);
 
 	useEffect(() => {
-		if (!enabled || permission !== 'granted' || read(REMINDED_KEY) === today) return;
+		if (!active || pushOn || read(REMINDED_KEY) === today) return;
 		const due = dueTodos(todos, today);
 		if (due.length === 0) return;
 		write(REMINDED_KEY, today);
 		const { title, body } = reminderMessage(due, today);
-		void notify(title, body);
-	}, [enabled, permission, todos, today]);
+		void notify(title, body, 'todo-list-due');
+	}, [active, pushOn, todos, today]);
+
+	// Timed reminders while the app is open: checked every 20 seconds.
+	useEffect(() => {
+		if (!active || pushOn) return;
+		const check = () => {
+			const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+			const now = new Date();
+			const plan = planReminders({
+				todos,
+				timeZone,
+				now,
+				sent: readList(SHOWN_KEY),
+				// The summary is handled above, the local way.
+				lastDigest: clockIn(now, timeZone).date,
+			});
+			write(SHOWN_KEY, JSON.stringify(plan.sent));
+			for (const message of plan.messages) void notify(message.title, message.body, message.tag);
+		};
+		check();
+		const timer = setInterval(check, 20_000);
+		return () => { clearInterval(timer); };
+	}, [active, pushOn, todos]);
+
+	// Push: subscribe while reminders are on and someone is signed in.
+	useEffect(() => {
+		if (!canPush) return;
+		const run = { stopped: false };
+		const finish = (state: 'on' | 'no-server' | 'error', error: string | null = null) => {
+			if (run.stopped) return;
+			rememberPush(state === 'on');
+			setAttempt({ userId, state, error });
+		};
+		void (async () => {
+			try {
+				const key = await backend.pushKey();
+				if (!key) {
+					finish('no-server');
+					return;
+				}
+				await backend.savePushDevice(await subscribeDevice(key));
+				finish('on');
+			} catch (caught) {
+				finish('error', caught instanceof Error ? caught.message : String(caught));
+			}
+		})();
+		return () => { run.stopped = true; };
+	}, [canPush, backend, userId, rememberPush]);
 
 	const enable = useCallback(async () => {
 		if (typeof Notification === 'undefined') return;
@@ -87,8 +181,13 @@ export function useReminders(todos: Todo[], today: string) {
 
 	const disable = useCallback(() => {
 		write(REMINDERS_KEY, null);
+		rememberPush(false);
 		setEnabled(false);
-	}, []);
+		// Stop the server's reminders to this device, too.
+		void unsubscribeDevice().then((endpoint) => {
+			if (endpoint && backend && userId) return backend.deletePushDevice(endpoint).catch(() => undefined);
+		});
+	}, [backend, userId, rememberPush]);
 
-	return { enabled: enabled && permission === 'granted', permission, enable, disable };
+	return { enabled: active, permission, push, pushError, enable, disable };
 }

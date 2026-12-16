@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Icon } from './icons';
 import { SORTS, SORT_LABELS, isSort, type Sort } from './todos';
 
@@ -9,10 +9,12 @@ interface TodoViewOptionsProps {
 	tags: string[];
 	tag: string | null;
 	setTag: (tag: string | null) => void;
+	/** Extra controls at the end of the row. */
+	children?: ReactNode;
 }
 
 /** How the list is ordered, and which tag it shows. */
-export const TodoViewOptions = memo(function TodoViewOptions({ sort, setSort, tags, tag, setTag }: TodoViewOptionsProps) {
+export const TodoViewOptions = memo(function TodoViewOptions({ sort, setSort, tags, tag, setTag, children }: TodoViewOptionsProps) {
 	return (
 		<div className="ViewOptions">
 			<label className={`Field${sort === 'manual' ? '' : ' hasValue'}`}>
@@ -35,6 +37,7 @@ export const TodoViewOptions = memo(function TodoViewOptions({ sort, setSort, ta
 					</select>
 				</label>
 			)}
+			{children}
 		</div>
 	);
 });

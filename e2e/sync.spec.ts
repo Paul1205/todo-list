@@ -68,6 +68,34 @@ test('signs in with an emailed code and keeps two devices in step', async ({ bro
 	await expect(rowTexts(laptop)).toHaveCount(0);
 });
 
+test('deletes the account: the list leaves the server, this device keeps it, others stop syncing', async ({ browser }) => {
+	const server = new FakeSupabase();
+	const laptop = await device(browser, server, sample);
+	await signIn(laptop);
+	await expect.poll(() => server.texts()).toEqual(sample.map((todo) => todo.text));
+	const phone = await device(browser, server);
+	await signIn(phone);
+	await expect(rowTexts(phone)).toHaveText(sample.map((todo) => todo.text));
+
+	await laptop.getByRole('button', { name: 'Delete account…' }).click();
+	await expectNoViolations(laptop, '[role="dialog"]');
+	await laptop.getByRole('button', { name: 'Delete account', exact: true }).click();
+	await expect(laptop.getByLabel('Email')).toBeVisible();
+	expect(server.texts()).toEqual([]);
+	expect(server.requests.some((request) => request.path === '/rest/v1/rpc/delete_my_account')).toBe(true);
+	await expect(rowTexts(laptop)).toHaveText(sample.map((todo) => todo.text));
+	await laptop.reload();
+	await expect(rowTexts(laptop)).toHaveText(sample.map((todo) => todo.text));
+
+	// The phone's next save is refused: it signs itself out, keeps its list and says why.
+	await phone.getByLabel('New todo').fill('Made on the phone');
+	await phone.getByLabel('New todo').press('Enter');
+	await expect(phone.getByText(/^Your account was deleted on another device/)).toBeVisible();
+	await expect(phone.getByLabel('Email')).toBeVisible();
+	await expect(rowTexts(phone)).toHaveText([...sample.map((todo) => todo.text), 'Made on the phone']);
+	expect(server.texts()).toEqual([]);
+});
+
 test('a wrong code says so', async ({ browser }) => {
 	const server = new FakeSupabase();
 	const page = await device(browser, server);
