@@ -1,7 +1,7 @@
 import type { Subtask, Todo } from './todos';
 
 /** Fields merged one by one, so edits to different fields of one todo on two devices both survive. */
-const FIELDS = ['text', 'status', 'priority', 'due', 'time', 'notes', 'tags', 'repeat', 'subtasks'] as const satisfies readonly (keyof Todo)[];
+const FIELDS = ['text', 'status', 'priority', 'due', 'time', 'notes', 'tags', 'repeat', 'every', 'weekdaysOnly', 'afterDone', 'subtasks'] as const satisfies readonly (keyof Todo)[];
 const SUBTASK_FIELDS = ['text', 'done'] as const satisfies readonly (keyof Subtask)[];
 
 type Field = (typeof FIELDS)[number];

@@ -15,7 +15,11 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 - Checklists: add steps to a todo when editing it; the row shows progress (2/5) and opens to tick
   steps off. A repeating todo's steps start over each time.
 - Notes, and tags: type `#tags` when adding (`Buy milk #errands`) or edit them; filter by tag.
-- Repeating todos (daily, weekly, monthly, yearly): checking one off moves it to its next date.
+- Repeating todos: daily, every weekday, weekly, monthly or yearly, every so many of them (every 2
+  weeks), and optionally counted from when you check it off rather than from its due date
+  ("after done"). Checking one off moves it to its next date. Quick add understands
+  `Standup every weekday`, `Bins every 2 weeks`, `Call grandma every other week` and
+  `Water plants every 3 days after done`.
 - Sort by due date or priority without losing your own order.
 - Search across text, notes and tags, combined with the All / Today / Active / Completed filter.
 - Drag the handle to reorder, or use the arrow keys on it (Alt+↑/↓ anywhere in a row).

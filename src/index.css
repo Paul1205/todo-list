@@ -524,6 +524,30 @@ input::placeholder {
 	color: var(--text);
 }
 
+/* "Every [2] weeks": a narrow number box inside the pill. */
+.Field--every input {
+	width: 2.25rem;
+	text-align: center;
+	cursor: text;
+	-moz-appearance: textfield;
+}
+
+.Field--every input::-webkit-inner-spin-button,
+.Field--every input::-webkit-outer-spin-button {
+	margin: 0;
+	-webkit-appearance: none;
+}
+
+.Field--after {
+	cursor: pointer;
+}
+
+.Field--after input {
+	width: 0.875rem;
+	height: 0.875rem;
+	accent-color: var(--accent);
+}
+
 /* Toolbar and filters */
 
 .ViewOptions {

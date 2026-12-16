@@ -3,7 +3,7 @@ import { describeDue, dateFromISO, formatTime } from './dates';
 import { Icon, type IconName } from './icons';
 import { parseQuickAdd, type QuickKind } from './quick-add';
 import { TodoFieldsInputs } from './todo-fields';
-import { EMPTY_FIELDS, PRIORITY_LABELS, REPEAT_LABELS, type Priority, type Repeat, type TodoFields } from './todos';
+import { EMPTY_FIELDS, NO_REPEAT, PRIORITY_LABELS, describeRepeat, type Priority, type RepeatRule, type TodoFields } from './todos';
 
 interface TodoFormProps {
 	addTodo: (fields: TodoFields) => void;
@@ -20,7 +20,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 	const [priority, setPriority] = useState<Priority>('none');
 	const [due, setDue] = useState<string | null>(null);
 	const [time, setTime] = useState<string | null>(null);
-	const [repeat, setRepeat] = useState<Repeat>('none');
+	const [repeat, setRepeat] = useState<RepeatRule>(NO_REPEAT);
 	// Findings the person dismissed: their words stay in the text.
 	const [ignored, setIgnored] = useState<QuickKind[]>([]);
 	const hintId = useId();
@@ -32,14 +32,14 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 	if (parsed.due) chips.push({ kind: 'due', label: `Due ${describeDue(parsed.due, now).label}` });
 	if (parsed.time) chips.push({ kind: 'time', label: `At ${formatTime(parsed.time)}${parsed.due ?? due ? '' : ' today'}` });
 	if (parsed.priority) chips.push({ kind: 'priority', label: `${PRIORITY_LABELS[parsed.priority]} priority` });
-	if (parsed.repeat) chips.push({ kind: 'repeat', label: REPEAT_LABELS[parsed.repeat] });
+	if (parsed.repeat) chips.push({ kind: 'repeat', label: describeRepeat(parsed.repeat) });
 
 	const reset = () => {
 		setValue('');
 		setPriority('none');
 		setDue(null);
 		setTime(null);
-		setRepeat('none');
+		setRepeat(NO_REPEAT);
 		setIgnored([]);
 	};
 
@@ -55,7 +55,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: Tod
 			// A time with no date is for today.
 			due: parsed.due ?? due ?? (parsed.time ? today : null),
 			time: parsed.time ?? time,
-			repeat: parsed.repeat ?? repeat,
+			...(parsed.repeat ?? repeat),
 		});
 		reset();
 	};

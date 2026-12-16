@@ -57,40 +57,5 @@ export function msUntilMidnight(now = new Date()): number {
 	return next.getTime() - now.getTime();
 }
 
-export type Interval = 'daily' | 'weekly' | 'monthly' | 'yearly';
-
-/**
- * The date one interval after `iso`. Months and years keep the day of the month where it
- * exists and otherwise use the month's last day (Jan 31 → Feb 28, Feb 29 → Feb 28 next year).
- */
-export function addInterval(iso: string, interval: Interval): string {
-	const date = fromISO(iso);
-	const y = date.getFullYear();
-	const m = date.getMonth();
-	const d = date.getDate();
-	switch (interval) {
-		case 'daily':
-			return toISO(new Date(y, m, d + 1));
-		case 'weekly':
-			return toISO(new Date(y, m, d + 7));
-		case 'monthly':
-		case 'yearly': {
-			const targetYear = interval === 'yearly' ? y + 1 : y + Math.floor((m + 1) / 12);
-			const targetMonth = interval === 'yearly' ? m : (m + 1) % 12;
-			const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
-			return toISO(new Date(targetYear, targetMonth, Math.min(d, lastDay)));
-		}
-	}
-}
-
-/**
- * When a repeating todo is next due, after it was done on `today`. Steps forward from its due
- * date (or today, if it has none) until the date is after today: a weekly Monday task done
- * late on Wednesday is next due the following Monday, not two days later and not in the past.
- */
-export function nextDue(due: string | null, interval: Interval, today: string): string {
-	let next = addInterval(due ?? today, interval);
-	// ISO dates compare correctly as strings. The cap only guards against a corrupt far-past date.
-	for (let i = 0; next <= today && i < 100_000; i++) next = addInterval(next, interval);
-	return next;
-}
+// Repeat arithmetic lives with the edge functions, which need the same answers.
+export { addInterval, nextDue, type Interval } from '../supabase/functions/_shared/repeat';

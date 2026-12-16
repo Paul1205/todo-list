@@ -67,11 +67,21 @@ describe('parseQuickAdd', () => {
 	});
 
 	it('reads a repeat, and a weekday repeat also sets the first due date', () => {
-		expect(parse('Water plants every monday')).toMatchObject({ text: 'Water plants', repeat: 'weekly', due: '2026-12-21' });
-		expect(parse('Stretch daily')).toMatchObject({ text: 'Stretch', repeat: 'daily', due: undefined });
-		expect(parse('Rent every month on dec 31')).toMatchObject({ text: 'Rent', repeat: 'monthly', due: '2026-12-31' });
-		expect(parse('Backup annually')).toMatchObject({ repeat: 'yearly' });
-		expect(parse('Gym every friday next tue')).toMatchObject({ repeat: 'weekly', due: '2026-12-22' });
+		expect(parse('Water plants every monday')).toMatchObject({ text: 'Water plants', repeat: { repeat: 'weekly' }, due: '2026-12-21' });
+		expect(parse('Stretch daily')).toMatchObject({ text: 'Stretch', repeat: { repeat: 'daily' }, due: undefined });
+		expect(parse('Rent every month on dec 31')).toMatchObject({ text: 'Rent', repeat: { repeat: 'monthly' }, due: '2026-12-31' });
+		expect(parse('Backup annually')).toMatchObject({ repeat: { repeat: 'yearly' } });
+		expect(parse('Gym every friday next tue')).toMatchObject({ repeat: { repeat: 'weekly' }, due: '2026-12-22' });
+	});
+
+	it('reads every weekday, every N units, and after done', () => {
+		expect(parse('Standup every weekday')).toMatchObject({ text: 'Standup', repeat: { repeat: 'daily', weekdaysOnly: true, every: 1, afterDone: false } });
+		expect(parse('Bins every 2 weeks')).toMatchObject({ text: 'Bins', repeat: { repeat: 'weekly', every: 2 }, found: { repeat: 'every 2 weeks' } });
+		expect(parse('Call grandma every other week')).toMatchObject({ text: 'Call grandma', repeat: { repeat: 'weekly', every: 2 } });
+		expect(parse('Water plants every 3 days after done')).toMatchObject({ text: 'Water plants', repeat: { repeat: 'daily', every: 3, afterDone: true } });
+		expect(parse('Haircut monthly after done')).toMatchObject({ text: 'Haircut', repeat: { repeat: 'monthly', every: 1, afterDone: true } });
+		expect(parse('Filter every 1 month')).toMatchObject({ text: 'Filter', repeat: { repeat: 'monthly', every: 1 } });
+		expect(parse('Every 0 days')).toMatchObject({ repeat: undefined });
 	});
 
 	it('keeps #tags working alongside', () => {
@@ -86,7 +96,7 @@ describe('parseQuickAdd', () => {
 
 	it('leaves dismissed kinds in the text', () => {
 		expect(parse('Daily standup fri', ['repeat'])).toMatchObject({ text: 'Daily standup', repeat: undefined, due: '2026-12-18' });
-		expect(parse('Water every monday', ['due'])).toMatchObject({ text: 'Water', repeat: 'weekly', due: undefined });
+		expect(parse('Water every monday', ['due'])).toMatchObject({ text: 'Water', repeat: { repeat: 'weekly' }, due: undefined });
 	});
 
 	it('keeps the words when they are the whole todo', () => {

@@ -33,6 +33,13 @@ describe('mergeTodos', () => {
 		expect(ids(mergeTodos([a, b], mine, theirs))).toEqual(['a', 'mine', 'b', 'theirs']);
 	});
 
+	it('merges how often a todo repeats field by field', () => {
+		const base = todo('r', { repeat: 'weekly' });
+		const mine = { ...base, every: 2 };
+		const theirs = { ...base, afterDone: true };
+		expect(mergeTodos([base], [mine], [theirs])[0]).toMatchObject({ repeat: 'weekly', every: 2, afterDone: true });
+	});
+
 	it('puts a todo added first on the other side first', () => {
 		expect(ids(mergeTodos([a], [todo('new'), a], [a]))).toEqual(['new', 'a']);
 	});

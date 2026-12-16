@@ -64,6 +64,40 @@ describe('tags and notes', () => {
 		expect(saved()[0]).toEqual({ id: '1', text: 'Report', status: 'Active', notes: 'Q4 numbers', tags: ['work', 'urgent'], repeat: 'monthly' });
 	});
 
+	it('sets every N weeks, weekdays only and after done in the pickers', async () => {
+		const user = userEvent.setup();
+		seed([{ id: '1', text: 'Bins', status: 'Active' }, { id: '2', text: 'Standup', status: 'Active' }]);
+		render(<App />);
+
+		await user.click(screen.getByRole('button', { name: 'Edit "Bins"' }));
+		let editor = within(editForm());
+		await user.selectOptions(editor.getByLabelText('Repeat'), 'weekly');
+		const every = editor.getByRole('spinbutton', { name: 'Every' });
+		expect(every).toHaveAccessibleDescription('week');
+		await user.clear(every);
+		await user.type(every, '2');
+		expect(every).toHaveAccessibleDescription('weeks');
+		await user.click(editor.getByRole('checkbox', { name: 'After done' }));
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		expect(within(itemFor('Bins')).getByText('Every 2 weeks after done')).toBeInTheDocument();
+		expect(saved()[0]).toEqual({ id: '1', text: 'Bins', status: 'Active', repeat: 'weekly', every: 2, afterDone: true });
+
+		await user.click(screen.getByRole('button', { name: 'Edit "Standup"' }));
+		editor = within(editForm());
+		await user.selectOptions(editor.getByLabelText('Repeat'), 'weekdays');
+		// Weekdays are every day by definition: no "every" box.
+		expect(editor.queryByRole('spinbutton', { name: 'Every' })).toBeNull();
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		expect(within(itemFor('Standup')).getByRole('checkbox')).toHaveAccessibleDescription('Repeats every weekday');
+		expect(saved()[1]).toEqual({ id: '2', text: 'Standup', status: 'Active', repeat: 'daily', weekdaysOnly: true });
+
+		// Back to no repeat drops the details.
+		await user.click(screen.getByRole('button', { name: 'Edit "Bins"' }));
+		await user.selectOptions(within(editForm()).getByLabelText('Repeat'), 'none');
+		await user.click(screen.getByRole('button', { name: 'Save' }));
+		expect(saved()[0]).toEqual({ id: '1', text: 'Bins', status: 'Active' });
+	});
+
 	it('filters by tag, and drops the filter when its last todo loses the tag', async () => {
 		const user = userEvent.setup();
 		seed([
