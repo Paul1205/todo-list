@@ -174,6 +174,30 @@ describe('sync', () => {
 		expect(button).toHaveFocus();
 	});
 
+	it('keeps focus on Sync now while it syncs, and Esc still closes the menu', async () => {
+		const user = userEvent.setup();
+		const server = new FakeServer();
+		const backend = fakeBackend(server);
+		render(<Board cloud={backend} />);
+		const button = await screen.findByRole('button', { name: /^Sync and backup/ });
+		await waitFor(() => { expect(button).toHaveAccessibleName('Sync and backup, all changes saved'); }, WAIT);
+		// The next sync waits until the end of the test, so the menu is still syncing when Esc is
+		// pressed. (It must finish: a sync holds the lock every later sync waits for.)
+		let finishSync: () => void = () => undefined;
+		backend.load.mockImplementationOnce(() => new Promise((resolve) => { finishSync = () => { resolve(server.load()); }; }));
+		await user.click(button);
+		const syncNow = screen.getByRole('button', { name: 'Sync now' });
+		await user.click(syncNow);
+		await waitFor(() => { expect(button).toHaveAccessibleName('Sync and backup, saving'); }, WAIT);
+		expect(syncNow).toHaveFocus();
+		expect(syncNow).toHaveAttribute('aria-disabled', 'true');
+		await user.keyboard('{Escape}');
+		expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+		expect(button).toHaveFocus();
+		finishSync();
+		await waitFor(() => { expect(button).toHaveAccessibleName('Sync and backup, all changes saved'); }, WAIT);
+	});
+
 	it('keeps a half-finished sign-in when the menu is closed and opened again', async () => {
 		const user = userEvent.setup();
 		render(<Board cloud={fakeBackend(new FakeServer(), null)} />);

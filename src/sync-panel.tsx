@@ -122,7 +122,15 @@ export const SyncPanel = memo(function SyncPanel({ cloud }: { cloud: CloudSync }
 								{status === 'error' && cloud.error ? `${STATUS_TEXT.error} ${cloud.error}` : STATUS_TEXT[status]}
 							</p>
 							<div className="BackupPanel-actions">
-								<button type="button" className="Button Button--ghost Button--small" onClick={cloud.syncNow} disabled={busy || status === 'syncing'}>
+								{/* aria-disabled, not disabled, while syncing: a disabled button drops keyboard focus to the
+								    page, which strands keyboard users (and Esc) outside the menu. */}
+								<button
+									type="button"
+									className="Button Button--ghost Button--small"
+									onClick={() => { if (status !== 'syncing') cloud.syncNow(); }}
+									disabled={busy}
+									aria-disabled={status === 'syncing'}
+								>
 									Sync now
 								</button>
 								<button type="button" className="Button Button--ghost Button--small" onClick={signOut} disabled={busy} aria-describedby={hintId}>
