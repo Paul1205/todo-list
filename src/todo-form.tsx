@@ -10,13 +10,15 @@ interface TodoFormProps {
 	/** The local date, for reading "tomorrow" and "friday". */
 	today: string;
 	inputRef?: Ref<HTMLInputElement>;
+	/** What the box starts with, e.g. text shared from another app. */
+	initialText?: string;
 }
 
 const KIND_NAMES: Record<QuickKind, string> = { due: 'due date', time: 'time', priority: 'priority', repeat: 'repeat' };
 const KIND_ICONS: Record<QuickKind, IconName> = { due: 'calendar', time: 'clock', priority: 'flag', repeat: 'repeat' };
 
-export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef }: TodoFormProps) {
-	const [value, setValue] = useState('');
+export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef, initialText = '' }: TodoFormProps) {
+	const [value, setValue] = useState(initialText);
 	const [priority, setPriority] = useState<Priority>('none');
 	const [due, setDue] = useState<string | null>(null);
 	const [time, setTime] = useState<string | null>(null);

@@ -40,6 +40,7 @@ import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
 import { BulkBar } from './bulk-bar';
 import { UpcomingList } from './upcoming-list';
+import { readLaunch, withoutLaunch } from './launch';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
@@ -63,8 +64,10 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	}, [today]);
 	const newTodoRef = useRef<HTMLInputElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
+	// Opened from a home-screen shortcut, or with something shared from another app.
+	const [launch] = useState(() => readLaunch(window.location.href));
 	// The view filter and search are UI state only: they are not saved, so a reload shows everything.
-	const [filter, setFilter] = useState<Filter>('All');
+	const [filter, setFilter] = useState<Filter>(launch.filter ?? 'All');
 	const [query, setQuery] = useState('');
 	const [tag, setTag] = useState<string | null>(null);
 	const [sort, setSort] = useSort();
@@ -85,6 +88,13 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	useEffect(() => {
 		saveTodos(todos);
 	}, [todos]);
+
+	useEffect(() => {
+		// Take the shortcut or share out of the address, so a reload does not repeat it.
+		const clean = withoutLaunch(window.location.href);
+		if (clean !== window.location.href) window.history.replaceState(window.history.state, '', clean);
+		if (launch.focusNew) newTodoRef.current?.focus();
+	}, [launch]);
 
 	// Other tabs write the same storage key. Without this, a tab left open keeps its stale list
 	// and its next change overwrites whatever the other tabs saved in the meantime.
@@ -342,7 +352,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 				</span>
 			</div>
 
-			<TodoForm addTodo={addTodo} today={today} inputRef={newTodoRef} />
+			<TodoForm addTodo={addTodo} today={today} inputRef={newTodoRef} initialText={launch.shared ?? ''} />
 
 			<div className="Toolbar">
 				<TodoFilters filter={filter} setFilter={setFilter} counts={{ Today: dueTodos.length }} />
