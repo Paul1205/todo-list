@@ -10,20 +10,27 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   monday`, `Trip dec 24`, `Renew in 2 weeks`. What was understood shows as chips before you add it;
   remove a chip to keep those words as text.
 - Today view: everything due today or overdue, overdue first, with "Move all to today".
+- Upcoming view: the next 7 days, one heading per day (overdue first), to see the week ahead.
 - Select several todos (Select, next to Sort) to complete, move to today or tomorrow, tag or delete
   them together; each can be undone.
 - Checklists: add steps to a todo when editing it; the row shows progress (2/5) and opens to tick
   steps off. A repeating todo's steps start over each time.
 - Notes, and tags: type `#tags` when adding (`Buy milk #errands`) or edit them; filter by tag.
-- Repeating todos (daily, weekly, monthly, yearly): checking one off moves it to its next date.
+- Repeating todos: daily, every weekday, weekly, monthly or yearly, every so many of them (every 2
+  weeks), and optionally counted from when you check it off rather than from its due date
+  ("after done"). Checking one off moves it to its next date. Quick add understands
+  `Standup every weekday`, `Bins every 2 weeks`, `Call grandma every other week` and
+  `Water plants every 3 days after done`.
 - Sort by due date or priority without losing your own order.
-- Search across text, notes and tags, combined with the All / Today / Active / Completed filter.
+- Search across text, notes and tags, combined with the All / Today / Upcoming / Active / Completed filter.
 - Drag the handle to reorder, or use the arrow keys on it (Alt+↑/↓ anywhere in a row).
 - Undo for Delete, Clear completed, checking off a repeating todo, moving due dates and Import (button in the toast, or Ctrl/⌘+Z).
 - Shortcuts: <kbd>N</kbd> new task, <kbd>/</kbd> search.
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.
 - Works offline and installs as an app; a new version waits until you choose to reload.
+- Installed, long-press its icon for New task, Today and Upcoming. On Android, "Share → To-do"
+  from another app puts what you shared (a link, a title) in the new-todo box, ready to add.
 - Backup & reminders (the menu at the top right): export the list as JSON and import it back, and
   optional reminders: a summary of what is due once a day, and a notification at each todo's time.
   On their own, browsers only run the app while it is open, so that is when they come; with sync
@@ -125,7 +132,7 @@ month, well within Supabase's free plan.
 2. Create an access token at **supabase.com → Account → Access Tokens**, and add it to this
    repository under **Settings → Secrets and variables → Actions → Secrets** as
    `SUPABASE_ACCESS_TOKEN`.
-3. Run **Actions → Deploy reminders function → Run workflow**. The first run creates the VAPID
+3. Run **Actions → Deploy Supabase functions → Run workflow**. The first run creates the VAPID
    keys that sign the reminders and keeps them in Supabase (**Edge Functions → Secrets**); later runs
    keep them.
 4. Open [`supabase/reminders.sql`](supabase/reminders.sql), replace `YOUR-PROJECT-REF` with your
@@ -143,7 +150,42 @@ Good to know:
   (say, the schedule was off) is skipped rather than sent late. More than three due at once arrive
   as one notification.
 - While a device gets push reminders, it does not also remind on its own, so nothing comes twice.
+- A reminder about one todo has **Done** and **Snooze 1 hour** buttons (Chrome and Edge on
+  Windows, macOS, Android and ChromeOS; Safari shows no buttons). They change the todo in your
+  account without opening the app, and open apps pick the change up within seconds. Done on a
+  repeating todo moves it to its next date, as checking it off does. Each reminder carries a
+  token signed by the function, valid for 7 days and only for that todo as it was then: if the
+  todo was changed or done since, the button does nothing. After updating from a version without
+  the buttons, run **Deploy Supabase functions** again.
 - Push services only see encrypted messages; the function reads the list with the service role,
   which only exists inside Supabase.
 - `deno test` in `supabase/functions/send-reminders` runs the function against a fake Supabase and
   a local push service (CI does too; see `.github/workflows/ci.yml` for the flags).
+
+## Calendar feed (optional)
+
+With sync set up, your dated tasks can show in Google Calendar, Apple Calendar or Outlook. The
+app gives you a private link; the calendar subscribes to it, and a small function,
+`supabase/functions/calendar-feed`, answers it with your active tasks that have a due date: all-day
+events, or 30-minute events at their time. Repeating tasks repeat in the calendar too, where the
+calendar can say it the same way (not "after done", and not monthly on the 29th–31st or yearly on
+Feb 29, which show only their next date).
+
+1. Run [`supabase/schema.sql`](supabase/schema.sql) again in the **SQL Editor** (it adds the
+   `calendar_feeds` table and the `calendar_feed` function).
+2. Run **Actions → Deploy Supabase functions → Run workflow** (with the `SUPABASE_ACCESS_TOKEN`
+   secret from the reminders setup above; make a new token if that one expired). It deploys both
+   functions.
+3. In the app, open the menu and choose **Get calendar link**, then add it to your calendar:
+   - Google Calendar (on the web): **Other calendars → + → From URL**.
+   - Apple Calendar: **File → New Calendar Subscription**.
+   - Outlook: **Add calendar → Subscribe from web**.
+
+Good to know:
+
+- Calendars fetch subscribed links on their own schedule: Google every several hours, others more
+  often. It is for seeing your week, not for reminders.
+- Anyone with the link can see the tasks in it. **New link…** replaces it (the old one stops
+  working) and **Turn off** removes it. Deleting the account removes it too.
+- Times are shown as written, in whatever time zone the calendar is in.
+- `deno test` in `supabase/functions/calendar-feed` runs the function against a fake Supabase.

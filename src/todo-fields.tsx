@@ -1,5 +1,29 @@
 import { Icon } from './icons';
-import { PRIORITIES, PRIORITY_LABELS, REPEATS, REPEAT_LABELS, isPriority, isRepeat, type Priority, type Repeat } from './todos';
+import { useId, useState } from 'react';
+import { MAX_EVERY, NO_REPEAT, PRIORITIES, PRIORITY_LABELS, isPriority, repeatUnit, type Priority, type RepeatRule } from './todos';
+
+/** The repeat menu: the weekday option is a daily repeat that skips weekends. */
+const REPEAT_CHOICES = [
+	['none', "Doesn't repeat"],
+	['daily', 'Daily'],
+	['weekdays', 'Every weekday'],
+	['weekly', 'Weekly'],
+	['monthly', 'Monthly'],
+	['yearly', 'Yearly'],
+] as const;
+
+type RepeatChoice = (typeof REPEAT_CHOICES)[number][0];
+
+function choiceOf(rule: RepeatRule): RepeatChoice {
+	return rule.repeat === 'daily' && rule.weekdaysOnly ? 'weekdays' : rule.repeat;
+}
+
+function ruleFor(choice: RepeatChoice, current: RepeatRule): RepeatRule {
+	if (choice === 'none') return NO_REPEAT;
+	const keep = current.repeat === 'none' ? NO_REPEAT : current;
+	if (choice === 'weekdays') return { ...keep, repeat: 'daily', every: 1, weekdaysOnly: true };
+	return { ...keep, repeat: choice, weekdaysOnly: false };
+}
 
 interface TodoFieldsProps {
 	priority: Priority;
@@ -9,8 +33,8 @@ interface TodoFieldsProps {
 	/** HH:MM or null. The time picker shows once there is a due date. */
 	time: string | null;
 	setTime: (time: string | null) => void;
-	repeat: Repeat;
-	setRepeat: (repeat: Repeat) => void;
+	repeat: RepeatRule;
+	setRepeat: (repeat: RepeatRule) => void;
 }
 
 /** The priority, due-date and repeat pickers shared by the new-todo form and the edit form. */
@@ -67,17 +91,62 @@ export function TodoFieldsInputs({ priority, setPriority, due, setDue, time, set
 					/>
 				</label>
 			)}
-			<label className={`Field Field--repeat${repeat === 'none' ? '' : ' hasValue'}`}>
+			<label className={`Field Field--repeat${repeat.repeat === 'none' ? '' : ' hasValue'}`}>
 				<Icon name="repeat" width={15} height={15} />
 				<select
 					aria-label="Repeat"
-					value={repeat}
-					onChange={(event) => { if (isRepeat(event.target.value)) setRepeat(event.target.value); }}
+					value={choiceOf(repeat)}
+					onChange={(event) => {
+						const choice = REPEAT_CHOICES.find(([value]) => value === event.target.value)?.[0];
+						if (choice) setRepeat(ruleFor(choice, repeat));
+					}}
 				>
-					{REPEATS.map((option) => (
-						<option key={option} value={option}>{REPEAT_LABELS[option]}</option>
+					{REPEAT_CHOICES.map(([value, label]) => (
+						<option key={value} value={value}>{label}</option>
 					))}
 				</select>
+			</label>
+			{repeat.repeat !== 'none' && <RepeatDetails rule={repeat} setRule={setRepeat} />}
+		</>
+	);
+}
+
+/** How often, and whether to count from the day it is done: shown once a todo repeats. */
+function RepeatDetails({ rule, setRule }: { rule: RepeatRule; setRule: (rule: RepeatRule) => void }) {
+	const unitId = useId();
+	// What is typed, which may be empty or out of range for a moment; the rule takes valid numbers.
+	const [everyText, setEveryText] = useState(String(rule.every));
+	if (rule.repeat === 'none') return null;
+	return (
+		<>
+			{!rule.weekdaysOnly && (
+				<span className="Field Field--every hasValue">
+					<label htmlFor={`${unitId}-every`}>Every</label>
+					<input
+						id={`${unitId}-every`}
+						type="number"
+						inputMode="numeric"
+						min={1}
+						max={MAX_EVERY}
+						value={everyText}
+						aria-describedby={unitId}
+						onChange={(event) => {
+							setEveryText(event.target.value);
+							const every = Number(event.target.value);
+							if (Number.isInteger(every) && every >= 1 && every <= MAX_EVERY) setRule({ ...rule, every });
+						}}
+						onBlur={() => { setEveryText(String(rule.every)); }}
+					/>
+					<span id={unitId}>{repeatUnit(rule.repeat, rule.every)}</span>
+				</span>
+			)}
+			<label className={`Field Field--after${rule.afterDone ? ' hasValue' : ''}`}>
+				<input
+					type="checkbox"
+					checked={rule.afterDone}
+					onChange={(event) => { setRule({ ...rule, afterDone: event.target.checked }); }}
+				/>
+				After done
 			</label>
 		</>
 	);

@@ -6,8 +6,8 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default defineConfig([
-  // The edge function runs on Deno and is checked with `deno check` (see CI).
-  globalIgnores(['dist', 'coverage', 'supabase/functions/send-reminders']),
+  // The edge functions run on Deno and are checked with `deno check` (see CI); _shared is linted here.
+  globalIgnores(['dist', 'coverage', 'supabase/functions/send-reminders', 'supabase/functions/calendar-feed']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

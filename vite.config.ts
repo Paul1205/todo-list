@@ -32,6 +32,18 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Long-press the installed app's icon (src/launch.ts reads these addresses).
+        shortcuts: [
+          { name: 'New task', short_name: 'New', url: './?new', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Today', url: './?view=today', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Upcoming', url: './?view=upcoming', icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }] },
+        ],
+        // "Share → To-do" from other apps, where the browser supports it (Android, Chrome OS).
+        share_target: {
+          action: './',
+          method: 'GET',
+          params: { title: 'shared_title', text: 'shared_text', url: 'shared_url' },
+        },
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
@@ -46,6 +58,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/setupTests.ts',
     // Playwright's end-to-end tests run separately, against a real browser.
-    exclude: ['e2e/**', 'node_modules/**', 'supabase/functions/send-reminders/**'],
+    exclude: ['e2e/**', 'node_modules/**', 'supabase/functions/**'],
   },
 });

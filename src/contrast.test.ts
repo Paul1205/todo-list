@@ -52,6 +52,7 @@ const PAIRS: [string, string, number][] = [
 	['accent-text', 'accent-hover', 4.5],
 	['danger', 'surface', 4.5],
 	['danger', 'danger-soft', 4.5],
+	['danger', 'surface-sunken', 4.5], // the Overdue heading in Upcoming
 	['accent', 'accent-soft', 4.5], // what a typed date was read as
 	// The menu button's sync dot (a non-text graphic, so 3:1).
 	['success', 'surface', 3],

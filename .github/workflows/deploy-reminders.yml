@@ -1,8 +1,9 @@
-name: Deploy reminders function
+name: Deploy Supabase functions
 
-# Deploys supabase/functions/send-reminders, which sends reminders while the app is closed.
-# Run it by hand (Actions → Deploy reminders function → Run workflow) after setting up, and again
-# after the function changes. Needs:
+# Deploys the Supabase edge functions: supabase/functions/send-reminders, which sends reminders
+# while the app is closed, and supabase/functions/calendar-feed, which serves the calendar feed.
+# Run it by hand (Actions → Deploy Supabase functions → Run workflow) after setting up, and again
+# after a function changes. Needs:
 #   - the repository variable SUPABASE_URL (already set for sync)
 #   - the repository secret SUPABASE_ACCESS_TOKEN: a personal access token from
 #     https://supabase.com/dashboard/account/tokens
@@ -60,6 +61,10 @@ jobs:
           # Push services ask for a contact; the app's address will do.
           $SUPABASE_CLI secrets set --yes --remote="$PROJECT_REF" \
             "VAPID_SUBJECT=https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/" >/dev/null
-      - name: Deploy the function
-        # No JWT check: the scheduler calls it with its own secret, and the app reads its public key.
-        run: $SUPABASE_CLI functions deploy send-reminders --remote="$PROJECT_REF" --no-verify-jwt --use-api --yes
+      - name: Deploy the functions
+        # No JWT check: the scheduler calls send-reminders with its own secret, reminder buttons
+        # with a signed token, and the app reads its public key; calendar apps fetch calendar-feed
+        # with the secret link, and cannot sign in.
+        run: |
+          $SUPABASE_CLI functions deploy send-reminders --remote="$PROJECT_REF" --no-verify-jwt --use-api --yes
+          $SUPABASE_CLI functions deploy calendar-feed --remote="$PROJECT_REF" --no-verify-jwt --use-api --yes

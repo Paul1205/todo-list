@@ -1,10 +1,10 @@
 import { addInterval, dateFromISO, todayISO } from './dates';
-import { extractHashtags, type Priority, type Repeat } from './todos';
+import { NO_REPEAT, extractHashtags, type Priority, type RepeatRule } from './todos';
 
 /**
  * Reads a due date, a priority and a repeat out of a new todo's text, the way people type them:
- * "Pay rent fri !high", "Call mom tomorrow", "Standup every weekday" (not understood: left as is),
- * "Water plants every monday", "Dentist fri at 3pm". English only. What it finds is shown before the todo is added,
+ * "Pay rent fri !high", "Call mom tomorrow", "Standup every weekday", "Water plants every monday",
+ * "Bins every 2 weeks", "Change filter every 3 months after done", "Dentist fri at 3pm". English only. What it finds is shown before the todo is added,
  * and each finding can be dismissed, so a word that only looks like a date is easy to keep.
  */
 
@@ -18,7 +18,7 @@ export interface QuickAdd {
 	/** HH:MM, 24-hour. Typed without a date, it is for today (the form decides that). */
 	time?: string;
 	priority?: Priority;
-	repeat?: Repeat;
+	repeat?: RepeatRule;
 	/** The words each finding came from, for showing them. */
 	found: Partial<Record<QuickKind, string>>;
 }
@@ -54,6 +54,13 @@ const MONTH = Object.keys(MONTHS).sort((a, b) => b.length - a.length).join('|');
 const DAY = String.raw`(\d{1,2})(?:st|nd|rd|th)?`;
 /** Words that introduce a date and go with it: "pay rent by friday". */
 const LEAD = String.raw`(?:(?:on|by|due)\s+)?`;
+/** "… after done": the next date counts from when it is checked off. */
+const AFTER = String.raw`(?:\s+after\s+(?:done|completion|completing|finishing|finished))?`;
+const UNIT_REPEATS = { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' } as const;
+
+function repeatRule(rule: Partial<RepeatRule>, match: RegExpExecArray): RepeatRule {
+	return { ...NO_REPEAT, ...rule, afterDone: /\safter\s/i.test(match[1] ?? '') };
+}
 
 function toISO(date: Date): string {
 	const pad = (n: number) => String(n).padStart(2, '0');
@@ -134,19 +141,34 @@ const RULES: Rule[] = [
 	},
 	{
 		kind: 'repeat',
-		pattern: words(String.raw`every\s+(${WEEKDAY})`),
-		read: (match, today) => ({ repeat: 'weekly', due: nextWeekday(today, WEEKDAYS[(match[2] ?? '').toLowerCase()] ?? 0, false) }),
+		pattern: words(String.raw`every\s+(?:week|work)days?${AFTER}`),
+		read: (match) => ({ repeat: repeatRule({ repeat: 'daily', weekdaysOnly: true }, match) }),
 	},
 	{
 		kind: 'repeat',
-		pattern: words(String.raw`every\s+(day|week|month|year)|daily|weekly|monthly|yearly|annually`),
+		// "every 2 weeks", "every other day"
+		pattern: words(String.raw`every\s+(other|\d{1,2})\s+(day|week|month|year)s?${AFTER}`),
 		read: (match) => {
-			const phrase = (match[1] ?? '').toLowerCase();
-			const unit = match[2]?.toLowerCase();
-			const repeat: Repeat = unit
-				? ({ day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' } as const)[unit as 'day' | 'week' | 'month' | 'year']
-				: phrase === 'annually' ? 'yearly' : (phrase as Repeat);
-			return { repeat };
+			const raw = (match[2] ?? '').toLowerCase();
+			const every = raw === 'other' ? 2 : Number(raw);
+			if (every < 1) return null;
+			const unit = (match[3] ?? '').toLowerCase() as keyof typeof UNIT_REPEATS;
+			return { repeat: repeatRule({ repeat: UNIT_REPEATS[unit], every }, match) };
+		},
+	},
+	{
+		kind: 'repeat',
+		pattern: words(String.raw`every\s+(${WEEKDAY})`),
+		read: (match, today) => ({ repeat: repeatRule({ repeat: 'weekly' }, match), due: nextWeekday(today, WEEKDAYS[(match[2] ?? '').toLowerCase()] ?? 0, false) }),
+	},
+	{
+		kind: 'repeat',
+		pattern: words(String.raw`(?:every\s+(day|week|month|year)|daily|weekly|monthly|yearly|annually)${AFTER}`),
+		read: (match) => {
+			const phrase = (match[1] ?? '').toLowerCase().split(/\s+after\s/)[0] ?? '';
+			const unit = match[2]?.toLowerCase() as keyof typeof UNIT_REPEATS | undefined;
+			const repeat = unit ? UNIT_REPEATS[unit] : phrase === 'annually' ? 'yearly' : (phrase as RepeatRule['repeat']);
+			return { repeat: repeatRule({ repeat }, match) };
 		},
 	},
 	{

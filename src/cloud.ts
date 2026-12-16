@@ -41,7 +41,14 @@ export interface CloudBackend {
 	savePushDevice(device: PushDevice): Promise<void>;
 	/** Stops reminders to the device with this endpoint. */
 	deletePushDevice(endpoint: string): Promise<void>;
+	/**
+	 * The signed-in user's calendar feed link: 'get' reads it (null if there is none), 'new' makes
+	 * one, replacing any old one, and 'off' deletes it (null).
+	 */
+	calendarFeed(action: CalendarAction): Promise<string | null>;
 }
+
+export type CalendarAction = 'get' | 'new' | 'off';
 
 /** Bounds retries when other devices keep saving in between; each retry merges their change in. */
 const MAX_ATTEMPTS = 5;
@@ -325,6 +332,13 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 		async deletePushDevice(endpoint) {
 			const { error } = await (await client).rpc('delete_push_subscription', { sub_endpoint: endpoint });
 			fail(error);
+		},
+		async calendarFeed(action) {
+			const response = await (await client).rpc('calendar_feed', { feed_action: action });
+			fail(response.error);
+			const token: unknown = response.data;
+			// The calendar-feed function answers this link (supabase/functions/calendar-feed).
+			return typeof token === 'string' && token ? `${url}/functions/v1/calendar-feed?token=${token}` : null;
 		},
 		async load(userId) {
 			const { data, error } = await (await client)

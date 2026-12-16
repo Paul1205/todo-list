@@ -149,3 +149,48 @@ describe('typing dates, priority and repeat in the new todo', () => {
 		expect(saved()).toEqual([expect.objectContaining({ text: 'Call Ana', due: TODAY, priority: 'low' })]);
 	});
 });
+
+describe('the Upcoming view', () => {
+	const WEEK = [
+		{ id: 'far', text: 'Next month', status: 'Active', due: day(10) },
+		{ id: 'd3b', text: 'Second on day 3', status: 'Active', due: day(3), priority: 'high' },
+		{ id: 'd3a', text: 'First on day 3', status: 'Active', due: day(3), time: '08:00' },
+		{ id: 'tom', text: 'Tomorrow task', status: 'Active', due: day(1) },
+		{ id: 'tod', text: 'Today task', status: 'Active', due: TODAY },
+		{ id: 'old', text: 'Old task', status: 'Active', due: day(-2) },
+		{ id: 'end', text: 'Last day', status: 'Active', due: day(6) },
+		{ id: 'out', text: 'Day after', status: 'Active', due: day(7) },
+		{ id: 'done', text: 'Done task', status: 'Completed', due: day(1) },
+		{ id: 'none', text: 'No date', status: 'Active' },
+	];
+
+	it('groups the coming week by day, overdue first, timed todos first within a day', async () => {
+		const user = userEvent.setup();
+		seed(WEEK);
+		render(<App />);
+		await user.click(screen.getByRole('button', { name: 'Upcoming' }));
+
+		const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+		expect(headings[0]).toBe('Overdue1, 1 todo');
+		expect(headings[1]).toBe('Today1, 1 todo');
+		expect(headings[2]).toBe('Tomorrow1, 1 todo');
+		expect(headings).toHaveLength(5);
+		expect(screen.getByRole('region', { name: /^Tomorrow/ })).toContainElement(itemFor('Tomorrow task'));
+		const day3 = screen.getAllByRole('heading', { level: 2 })[3]?.closest('section');
+		expect(day3 && within(day3).getAllByRole('listitem').map((li) => li.querySelector('.TodoText')?.textContent)).toEqual(['First on day 3', 'Second on day 3']);
+		expect(visibleTexts()).toEqual(['Old task', 'Today task', 'Tomorrow task', 'First on day 3', 'Second on day 3', 'Last day']);
+		// No dragging between days.
+		expect(screen.queryByRole('button', { name: /^Reorder/ })).toBeNull();
+	});
+
+	it('checks off and edits within a day, and says when the week is clear', async () => {
+		const user = userEvent.setup();
+		seed([{ id: 'tom', text: 'Tomorrow task', status: 'Active', due: day(1) }, { id: 'none', text: 'No date', status: 'Active' }]);
+		render(<App />);
+		await user.click(screen.getByRole('button', { name: 'Upcoming' }));
+		await user.click(within(itemFor('Tomorrow task')).getByRole('checkbox'));
+		expect(screen.queryAllByRole('heading', { level: 2 })).toHaveLength(0);
+		expect(screen.getByText('Nothing due in the next 7 days.')).toBeInTheDocument();
+		expect(saved()[0]).toMatchObject({ id: 'tom', status: 'Completed' });
+	});
+});

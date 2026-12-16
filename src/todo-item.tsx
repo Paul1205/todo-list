@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useRef, useState, type CSSProperties, type Keyb
 import { Icon } from './icons';
 import { addInterval, dateFromISO, describeDue, formatTime } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
-import { COMPLETED, MAX_NOTES_LENGTH, MAX_SUBTASKS, MAX_SUBTASK_LENGTH, PRIORITY_LABELS, REPEAT_LABELS, parseTagInput, type Priority, type Repeat, type Subtask, type Todo, type TodoFields } from './todos';
+import { COMPLETED, MAX_NOTES_LENGTH, MAX_SUBTASKS, MAX_SUBTASK_LENGTH, PRIORITY_LABELS, describeRepeat, parseTagInput, type Priority, type RepeatRule, type Subtask, type Todo, type TodoFields } from './todos';
 
 export interface TodoItemHandlers {
 	remove: (id: string) => void;
@@ -62,14 +62,15 @@ export const TodoItem = memo(function TodoItem({
 	offset,
 	isDragging,
 }: TodoItemProps) {
-	const { id, status, text, isEditable, priority, due, time, notes, tags, repeat, subtasks } = todo;
+	const { id, status, text, isEditable, priority, due, time, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks } = todo;
+	const rule: RepeatRule = { repeat, every, weekdaysOnly, afterDone };
 	const [draft, setDraft] = useState(text);
 	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
 	const [draftDue, setDraftDue] = useState(due);
 	const [draftTime, setDraftTime] = useState(time);
 	const [draftNotes, setDraftNotes] = useState(notes);
 	const [draftTags, setDraftTags] = useState(tags.join(' '));
-	const [draftRepeat, setDraftRepeat] = useState<Repeat>(repeat);
+	const [draftRepeat, setDraftRepeat] = useState<RepeatRule>(rule);
 	const [draftSubtasks, setDraftSubtasks] = useState<Subtask[]>(subtasks);
 	const [newStep, setNewStep] = useState('');
 	// Whether the row shows its checklist; this tab's view only, not saved.
@@ -99,7 +100,7 @@ export const TodoItem = memo(function TodoItem({
 		setDraftTime(time);
 		setDraftNotes(notes);
 		setDraftTags(tags.join(' '));
-		setDraftRepeat(repeat);
+		setDraftRepeat(rule);
 		setDraftSubtasks(subtasks);
 		setNewStep('');
 		editTodo(id, true);
@@ -117,7 +118,7 @@ export const TodoItem = memo(function TodoItem({
 			time: draftTime,
 			notes: draftNotes.trim(),
 			tags: parseTagInput(draftTags),
-			repeat: draftRepeat,
+			...draftRepeat,
 			// A step typed but not yet added is kept rather than lost on Save.
 			subtasks: newStep.trim() ? [...draftSubtasks, { id: crypto.randomUUID(), text: newStep.trim(), done: false }] : draftSubtasks,
 		});
@@ -285,7 +286,7 @@ export const TodoItem = memo(function TodoItem({
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,
 		dueInfo === null ? null : `${dueInfo.tone === 'overdue' && !completed ? 'Overdue, due' : 'Due'} ${dueInfo.label}`,
-		repeat === 'none' ? null : `Repeats ${REPEAT_LABELS[repeat].toLowerCase()}`,
+		repeat === 'none' ? null : `Repeats ${describeRepeat(rule).toLowerCase()}`,
 		tags.length === 0 ? null : `Tagged ${tags.join(', ')}`,
 		subtasks.length === 0 ? null : `${String(stepsDone)} of ${String(subtasks.length)} steps done`,
 	]
@@ -388,7 +389,7 @@ export const TodoItem = memo(function TodoItem({
 								{repeat !== 'none' && (
 									<span className="Chip Chip--repeat">
 										<Icon name="repeat" width={12} height={12} />
-										{REPEAT_LABELS[repeat]}
+										{describeRepeat(rule)}
 									</span>
 								)}
 								{tags.map((tag) => (

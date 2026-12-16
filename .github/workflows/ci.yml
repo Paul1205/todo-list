@@ -60,7 +60,7 @@ jobs:
           retention-days: 7
 
   edge-function:
-    name: Reminders edge function (Deno)
+    name: Edge functions (Deno)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -80,6 +80,11 @@ jobs:
           deno check --no-lock --node-modules-dir=none index.ts handler.test.ts
           deno test --no-lock --node-modules-dir=none --allow-net --allow-env --allow-run=openssl \
             --allow-read --allow-write --unsafely-ignore-certificate-errors=localhost
+      - name: Type-check and test the calendar feed
+        working-directory: supabase/functions/calendar-feed
+        run: |
+          deno check --no-lock --node-modules-dir=none index.ts handler.test.ts
+          deno test --no-lock --node-modules-dir=none --allow-net --allow-env
 
   database:
     name: Supabase schema and security rules

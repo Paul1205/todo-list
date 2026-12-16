@@ -20,6 +20,8 @@ export interface ReminderMessage {
 	body: string;
 	/** A notification with the same tag replaces the last one rather than piling up. */
 	tag: string;
+	/** Set when the reminder is about one todo at its time: its Done and Snooze buttons act on it. */
+	target?: { todoId: string; due: string; time: string };
 }
 
 /** The morning summary goes out from this local time, until DIGEST_UNTIL. */
@@ -151,7 +153,7 @@ export function planReminders({
 	}
 
 	const already = new Set(sent);
-	const timed: { todo: ReminderTodo; key: string }[] = [];
+	const timed: { todo: ReminderTodo; key: string; due: string; time: string }[] = [];
 	const stillRelevant: string[] = [];
 	for (const todo of todos) {
 		if (todo.status !== 'Active' || todo.due === null || todo.time === null) continue;
@@ -162,7 +164,7 @@ export function planReminders({
 			if (late < 2 * LATE_LIMIT_MS) stillRelevant.push(key);
 			continue;
 		}
-		if (late >= 0 && late < LATE_LIMIT_MS) timed.push({ todo, key });
+		if (late >= 0 && late < LATE_LIMIT_MS) timed.push({ todo, key, due: todo.due, time: todo.time });
 	}
 
 	if (timed.length > MAX_TIMED) {
@@ -173,8 +175,9 @@ export function planReminders({
 			body: list(timed.map(({ todo }) => todo)),
 		});
 	} else {
-		for (const { todo, key } of timed) {
-			messages.push({ key, tag: `todo-${todo.id}`, title: todo.text, body: 'Due now' });
+		for (const { todo, key, due, time } of timed) {
+			const target = { todoId: todo.id, due, time };
+			messages.push({ key, tag: `todo-${todo.id}`, title: todo.text, body: 'Due now', target });
 		}
 	}
 

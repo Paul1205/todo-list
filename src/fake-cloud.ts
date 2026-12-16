@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { CloudBackend, CloudUser, RemoteList } from './cloud';
+import type { CalendarAction, CloudBackend, CloudUser, RemoteList } from './cloud';
 import { toSaved, toTodos, type Todo } from './todos';
 import type { PushDevice } from './push';
 
@@ -57,6 +57,9 @@ export class FakeServer {
 		this.deleted = true;
 	}
 
+	/** The user's calendar feed token, if they made one. */
+	calendarToken: string | null = null;
+
 	subscribe(listener: () => void): () => void {
 		this.listeners.add(listener);
 		return () => { this.listeners.delete(listener); };
@@ -101,6 +104,11 @@ export function fakeBackend(server: FakeServer, user: CloudUser | null = ALICE) 
 		pushKey: vi.fn<() => Promise<string | null>>(() => Promise.resolve(null)),
 		savePushDevice: vi.fn<(device: PushDevice) => Promise<void>>(() => Promise.resolve()),
 		deletePushDevice: vi.fn<(endpoint: string) => Promise<void>>(() => Promise.resolve()),
+		calendarFeed: vi.fn((action: CalendarAction) => Promise.resolve().then(() => {
+			if (action === 'new') server.calendarToken = crypto.randomUUID();
+			if (action === 'off') server.calendarToken = null;
+			return server.calendarToken ? `https://fake.supabase.co/functions/v1/calendar-feed?token=${server.calendarToken}` : null;
+		})),
 	} satisfies CloudBackend;
 	return Object.assign(backend, { setUser });
 }

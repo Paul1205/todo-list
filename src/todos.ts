@@ -1,4 +1,5 @@
-import { nextDue, todayISO } from './dates';
+import { addInterval, nextDue, todayISO } from './dates';
+import { NO_REPEAT, readRepeat, savedRepeat, type Repeat } from '../supabase/functions/_shared/repeat';
 import { mergeTodos, sameTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
@@ -19,21 +20,7 @@ export const PRIORITY_LABELS: Record<Priority, string> = {
 	high: 'High',
 };
 
-export const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly'] as const;
-
-export type Repeat = (typeof REPEATS)[number];
-
-export const REPEAT_LABELS: Record<Repeat, string> = {
-	none: "Doesn't repeat",
-	daily: 'Daily',
-	weekly: 'Weekly',
-	monthly: 'Monthly',
-	yearly: 'Yearly',
-};
-
-export function isRepeat(value: unknown): value is Repeat {
-	return REPEATS.includes(value as Repeat);
-}
+export { REPEATS, MAX_EVERY, NO_REPEAT, describeRepeat, isRepeat, repeatUnit, type Repeat, type RepeatRule } from '../supabase/functions/_shared/repeat';
 
 /** A step in a todo's checklist. */
 export interface Subtask {
@@ -59,11 +46,17 @@ export interface TodoFields {
 	tags: string[];
 	/** Checking off a repeating todo moves it to its next due date instead of completing it. */
 	repeat: Repeat;
+	/** Every this many days, weeks, months or years (1 unless it repeats less often). */
+	every: number;
+	/** With a daily repeat: Monday to Friday only. */
+	weekdaysOnly: boolean;
+	/** The next date counts from when it was checked off, not from its due date. */
+	afterDone: boolean;
 	/** A checklist of steps; empty for none. */
 	subtasks: Subtask[];
 }
 
-export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, time: null, notes: '', tags: [], repeat: 'none', subtasks: [] };
+export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, time: null, notes: '', tags: [], ...NO_REPEAT, subtasks: [] };
 
 export const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
@@ -151,7 +144,10 @@ export type TodoAction =
 	 */
 	| { type: 'merge'; base: Todo[]; todos: Todo[] };
 
-export const FILTERS = ['All', 'Today', 'Active', 'Completed'] as const;
+export const FILTERS = ['All', 'Today', 'Upcoming', 'Active', 'Completed'] as const;
+
+/** Upcoming covers today and the days after it, this many in all. */
+export const UPCOMING_DAYS = 7;
 
 export type Filter = (typeof FILTERS)[number];
 
@@ -181,6 +177,8 @@ function inFilter(todo: Todo, filter: Filter, today: string): boolean {
 			return true;
 		case 'Today':
 			return isDueBy(todo, today);
+		case 'Upcoming':
+			return isDueBy(todo, addInterval(today, 'daily', UPCOMING_DAYS - 1));
 		default:
 			return todo.status === filter;
 	}
@@ -194,6 +192,29 @@ export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: stri
 			(tag === null || todo.tags.includes(tag)) &&
 			matches(todo, needle),
 	);
+}
+
+/** A day in the Upcoming view and what is due on it; `date` is null for everything overdue. */
+export interface DayGroup {
+	date: string | null;
+	todos: Todo[];
+}
+
+/**
+ * Splits the Upcoming view by day: overdue first, then each date in order. Within a day the todos
+ * keep the order they come in (the view's sort). Days with nothing due are left out.
+ */
+export function groupByDay(todos: readonly Todo[], today: string): DayGroup[] {
+	const groups = new Map<string, DayGroup>();
+	for (const todo of todos) {
+		if (todo.due === null) continue;
+		const key = todo.due < today ? 'overdue' : todo.due;
+		const group = groups.get(key) ?? { date: key === 'overdue' ? null : key, todos: [] };
+		group.todos.push(todo);
+		groups.set(key, group);
+	}
+	// ISO dates sort as strings; overdue goes first.
+	return [...groups.values()].sort((a, b) => (a.date === null ? -1 : b.date === null ? 1 : a.date < b.date ? -1 : 1));
 }
 
 /** Every tag in use, alphabetically. */
@@ -296,7 +317,7 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 					const subtasks = todo.subtasks.some((subtask) => subtask.done)
 						? todo.subtasks.map((subtask) => ({ ...subtask, done: false }))
 						: todo.subtasks;
-					return { ...todo, due: nextDue(todo.due, todo.repeat, action.today), subtasks };
+					return { ...todo, due: nextDue(todo.due, todo, action.today), subtasks };
 				}
 				return { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE };
 			});
@@ -374,7 +395,7 @@ function fieldsOf(fields: TodoFields): TodoFields {
 		time: fields.due !== null && fields.time !== null && TIME.test(fields.time) ? fields.time : null,
 		notes: fields.notes,
 		tags: cleanTags(fields.tags),
-		repeat: fields.repeat,
+		...readRepeat({ ...fields }),
 		subtasks: cleanSubtasks(fields.subtasks),
 	};
 }
@@ -419,7 +440,7 @@ export function toTodo(value: unknown): Todo | null {
 		time: due !== null && typeof todo.time === 'string' && TIME.test(todo.time) ? todo.time : null,
 		notes: typeof todo.notes === 'string' ? todo.notes.slice(0, MAX_NOTES_LENGTH) : '',
 		tags: Array.isArray(todo.tags) ? cleanTags(todo.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
-		repeat: isRepeat(todo.repeat) ? todo.repeat : 'none',
+		...readRepeat(todo),
 		subtasks: Array.isArray(todo.subtasks) ? cleanSubtasks(todo.subtasks) : [],
 		// Never restore a todo stuck in edit mode.
 		isEditable: false,
@@ -452,7 +473,7 @@ export function parseTodos(raw: string | null): Todo[] {
  * A todo as saved: edit mode is per-tab UI state, so it is left out, and so are fields at their
  * defaults, so lists that do not use a feature save exactly as they did before it existed.
  */
-export function toSaved({ id, text, status, priority, due, time, notes, tags, repeat, subtasks }: Todo): Record<string, unknown> {
+export function toSaved({ id, text, status, priority, due, time, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks }: Todo): Record<string, unknown> {
 	return {
 		id,
 		text,
@@ -462,7 +483,7 @@ export function toSaved({ id, text, status, priority, due, time, notes, tags, re
 		...(time === null ? {} : { time }),
 		...(notes === '' ? {} : { notes }),
 		...(tags.length === 0 ? {} : { tags }),
-		...(repeat === 'none' ? {} : { repeat }),
+		...savedRepeat({ repeat, every, weekdaysOnly, afterDone }),
 		...(subtasks.length === 0 ? {} : { subtasks: subtasks.map(({ id: stepId, text: stepText, done }) => ({ id: stepId, text: stepText, done })) }),
 	};
 }

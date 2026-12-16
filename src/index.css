@@ -524,6 +524,30 @@ input::placeholder {
 	color: var(--text);
 }
 
+/* "Every [2] weeks": a narrow number box inside the pill. */
+.Field--every input {
+	width: 2.25rem;
+	text-align: center;
+	cursor: text;
+	-moz-appearance: textfield;
+}
+
+.Field--every input::-webkit-inner-spin-button,
+.Field--every input::-webkit-outer-spin-button {
+	margin: 0;
+	-webkit-appearance: none;
+}
+
+.Field--after {
+	cursor: pointer;
+}
+
+.Field--after input {
+	width: 0.875rem;
+	height: 0.875rem;
+	accent-color: var(--accent);
+}
+
 /* Toolbar and filters */
 
 .ViewOptions {
@@ -1340,6 +1364,11 @@ textarea::placeholder {
 	transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
+.CalendarPanel-link {
+	width: 100%;
+	font-size: 0.75rem;
+}
+
 .SyncPanel-input:focus-visible {
 	outline: none;
 	border-color: var(--accent);
@@ -1396,6 +1425,37 @@ textarea::placeholder {
 .Checkbox:disabled {
 	cursor: not-allowed;
 	opacity: 0.5;
+}
+
+/* Upcoming: one heading per day */
+
+.DayGroup-title {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	margin: 0;
+	padding: 0.5rem 1rem;
+	border-bottom: 1px solid var(--border);
+	background: var(--surface-sunken);
+	color: var(--muted);
+	font-size: 0.75rem;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+
+.DayGroup--overdue .DayGroup-title {
+	color: var(--danger);
+}
+
+.DayGroup-count {
+	min-width: 1.25rem;
+	padding: 0 0.375rem;
+	border-radius: 999px;
+	background: var(--surface);
+	color: var(--muted);
+	font-size: 0.6875rem;
+	text-align: center;
 }
 
 /* Empty states and footer */
@@ -1607,8 +1667,26 @@ kbd {
 		flex: 1 1 100%;
 	}
 
+	/* Five filters must fit a 320px phone; if a larger text size still does not fit, they scroll
+	   rather than spill out of the page. */
+	.TodoFilters {
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
 	.Segment {
 		flex: 1 1 auto;
-		padding: 0 0.5rem;
+		padding: 0 0.375rem;
+	}
+}
+
+@media (max-width: 380px) {
+	.Segment {
+		padding: 0 0.25rem;
+		font-size: 0.75rem;
+	}
+
+	.Segment-count {
+		margin-left: 0.25rem;
 	}
 }

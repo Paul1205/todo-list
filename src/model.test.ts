@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { addInterval, nextDue } from './dates';
+import { addInterval, nextDue, type Interval } from './dates';
 import {
 	EMPTY_FIELDS,
+	NO_REPEAT,
+	type RepeatRule,
 	allTags,
 	extractHashtags,
 	filterTodos,
@@ -38,20 +40,49 @@ describe('addInterval', () => {
 	});
 });
 
+const rule = (repeat: Interval, more: Partial<RepeatRule> = {}): RepeatRule => ({ ...NO_REPEAT, repeat, ...more });
+
 describe('nextDue', () => {
 	it('moves a todo done on time, or early, to the following occurrence', () => {
-		expect(nextDue('2026-12-14', 'weekly', '2026-12-14')).toBe('2026-12-21');
-		expect(nextDue('2026-12-18', 'weekly', '2026-12-14')).toBe('2026-12-25');
+		expect(nextDue('2026-12-14', rule('weekly'), '2026-12-14')).toBe('2026-12-21');
+		expect(nextDue('2026-12-18', rule('weekly'), '2026-12-14')).toBe('2026-12-25');
 	});
 
 	it('keeps the schedule when done late, and never lands in the past', () => {
 		// Due Monday the 7th, done Wednesday the 16th: next is Monday the 21st.
-		expect(nextDue('2026-12-07', 'weekly', '2026-12-16')).toBe('2026-12-21');
-		expect(nextDue('2026-11-01', 'daily', '2026-12-14')).toBe('2026-12-15');
+		expect(nextDue('2026-12-07', rule('weekly'), '2026-12-16')).toBe('2026-12-21');
+		expect(nextDue('2026-11-01', rule('daily'), '2026-12-14')).toBe('2026-12-15');
 	});
 
 	it('counts from today when there is no due date', () => {
-		expect(nextDue(null, 'monthly', '2026-12-14')).toBe('2027-01-14');
+		expect(nextDue(null, rule('monthly'), '2026-12-14')).toBe('2027-01-14');
+	});
+
+	it('repeats every so many days, weeks, months or years', () => {
+		expect(nextDue('2026-12-14', rule('weekly', { every: 2 }), '2026-12-14')).toBe('2026-12-28');
+		expect(nextDue('2026-12-14', rule('daily', { every: 3 }), '2026-12-20')).toBe('2026-12-23');
+		expect(nextDue('2026-01-31', rule('monthly', { every: 3 }), '2026-01-31')).toBe('2026-04-30');
+		expect(nextDue('2024-02-29', rule('yearly', { every: 2 }), '2024-03-01')).toBe('2026-02-28');
+	});
+
+	it('keeps a monthly todo at the end of the month instead of drifting', () => {
+		// Due Jan 31, done in March: Feb 28 is past, so Mar 31, not Mar 28.
+		expect(nextDue('2026-01-31', rule('monthly'), '2026-03-01')).toBe('2026-03-31');
+	});
+
+	it('skips weekends for weekdays only', () => {
+		// Friday the 18th → Monday the 21st.
+		expect(nextDue('2026-12-18', rule('daily', { weekdaysOnly: true }), '2026-12-18')).toBe('2026-12-21');
+		expect(nextDue('2026-12-14', rule('daily', { weekdaysOnly: true }), '2026-12-14')).toBe('2026-12-15');
+		// Done on Saturday with nothing due: Monday.
+		expect(nextDue(null, rule('daily', { weekdaysOnly: true }), '2026-12-19')).toBe('2026-12-21');
+	});
+
+	it('counts from the day it is done with after done', () => {
+		// Due the 1st, done the 10th: 3 days after the 10th, not after the 1st.
+		expect(nextDue('2026-12-01', rule('daily', { every: 3, afterDone: true }), '2026-12-10')).toBe('2026-12-13');
+		// Done early counts from today too.
+		expect(nextDue('2026-12-20', rule('weekly', { afterDone: true }), '2026-12-14')).toBe('2026-12-21');
 	});
 });
 
@@ -149,6 +180,24 @@ describe('saving and loading', () => {
 		expect(toSaved(full)).toEqual({ id: '1', text: '1', status: 'Active', due: '2026-12-14', notes: 'n', tags: ['a'], repeat: 'monthly' });
 		expect(toSaved(todo({ id: '2' }))).toEqual({ id: '2', text: '2', status: 'Active' });
 		expect(parseTodos(JSON.stringify([toSaved(full)]))).toEqual([full]);
+	});
+
+	it('saves how often a todo repeats, and reads only sensible values back', () => {
+		const custom = todo({ id: 'r', due: '2026-12-14', repeat: 'daily', every: 3, afterDone: true });
+		expect(toSaved(custom)).toEqual({ id: 'r', text: 'r', status: 'Active', due: '2026-12-14', repeat: 'daily', every: 3, afterDone: true });
+		expect(parseTodos(JSON.stringify([toSaved(custom)]))).toEqual([custom]);
+		const weekdays = todo({ id: 'w', repeat: 'daily', weekdaysOnly: true });
+		expect(toSaved(weekdays)).toEqual({ id: 'w', text: 'w', status: 'Active', repeat: 'daily', weekdaysOnly: true });
+		expect(parseTodos(JSON.stringify([
+			{ id: 'a', text: 'a', status: 'Active', repeat: 'weekly', every: 0, weekdaysOnly: true },
+			{ id: 'b', text: 'b', status: 'Active', repeat: 'none', every: 4, afterDone: true },
+			{ id: 'c', text: 'c', status: 'Active', repeat: 'monthly', every: 2.5 },
+		]))).toEqual([todo({ id: 'a', repeat: 'weekly' }), todo({ id: 'b' }), todo({ id: 'c', repeat: 'monthly' })]);
+	});
+
+	it('moves a custom repeat by its own rule when checked off', () => {
+		const list = [todo({ id: 'r', due: '2026-12-01', repeat: 'daily', every: 3, afterDone: true })];
+		expect(todosReducer(list, { type: 'toggle', id: 'r', today: '2026-12-10' })[0]).toMatchObject({ due: '2026-12-13', status: 'Active' });
 	});
 
 	it('saves a due time, and drops a time that is malformed or has no date', () => {
