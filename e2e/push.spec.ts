@@ -9,16 +9,34 @@ test('shows a reminder pushed to the service worker', async ({ page, context }, 
 	await page.goto('./');
 	await page.evaluate(async () => { await navigator.serviceWorker.ready; });
 
-	// Deliver a push message as the push service would, without one.
+	// Deliver a push message as the push service would, without one. Wait until the worker is
+	// activated: serviceWorker.ready resolves while it is still activating, and a push sent then
+	// can be lost (the test failed now and then under load).
 	const cdp = await context.newCDPSession(page);
-	const registration = new Promise<{ registrationId: string; scopeURL: string }>((resolve) => {
-		cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
-			const found = registrations.find((entry) => entry.scopeURL.endsWith('/todo-list/') && !entry.isDeleted);
-			if (found) resolve(found);
+	const registrations = new Map<string, string>();
+	const activated = new Set<string>();
+	const ready = new Promise<{ registrationId: string; scopeURL: string }>((resolve) => {
+		const check = () => {
+			for (const [registrationId, scopeURL] of registrations) {
+				if (activated.has(registrationId)) resolve({ registrationId, scopeURL });
+			}
+		};
+		cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations: updated }) => {
+			for (const entry of updated) {
+				if (entry.isDeleted) registrations.delete(entry.registrationId);
+				else if (entry.scopeURL.endsWith('/todo-list/')) registrations.set(entry.registrationId, entry.scopeURL);
+			}
+			check();
+		});
+		cdp.on('ServiceWorker.workerVersionUpdated', ({ versions }) => {
+			for (const version of versions) {
+				if (version.status === 'activated') activated.add(version.registrationId);
+			}
+			check();
 		});
 	});
 	await cdp.send('ServiceWorker.enable');
-	const { registrationId, scopeURL } = await registration;
+	const { registrationId, scopeURL } = await ready;
 	await cdp.send('ServiceWorker.deliverPushMessage', {
 		origin: new URL(scopeURL).origin,
 		registrationId,

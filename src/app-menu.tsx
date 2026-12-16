@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from './icons';
 
 /** Browsers since 2024 have popovers: they close on Esc or a click outside and sit above the page. */
@@ -54,13 +54,19 @@ export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
 		};
 	}, []);
 
-	// Without popovers, the button shows and hides the panel itself, and Esc closes it.
-	const closeOnEscape = (event: KeyboardEvent) => {
-		if (event.key !== 'Escape') return;
-		event.stopPropagation();
-		setOpen(false);
-		buttonRef.current?.focus();
-	};
+	// Without popovers, the button shows and hides the panel itself, and Esc closes it from
+	// anywhere on the page, as a popover does, even if focus has left the panel.
+	useEffect(() => {
+		if (SUPPORTS_POPOVER || !open) return;
+		const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+			if (event.key !== 'Escape' || event.defaultPrevented) return;
+			event.preventDefault();
+			setOpen(false);
+			buttonRef.current?.focus();
+		};
+		document.addEventListener('keydown', closeOnEscape);
+		return () => { document.removeEventListener('keydown', closeOnEscape); };
+	}, [open]);
 
 	return (
 		<div className="AppMenu">
@@ -86,7 +92,6 @@ export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
 				aria-label={title}
 				popover={SUPPORTS_POPOVER ? 'auto' : undefined}
 				hidden={!SUPPORTS_POPOVER && !open}
-				onKeyDown={SUPPORTS_POPOVER ? undefined : closeOnEscape}
 			>
 				{children}
 			</div>

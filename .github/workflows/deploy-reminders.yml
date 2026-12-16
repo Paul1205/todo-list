@@ -26,7 +26,8 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-      SUPABASE_CLI: npx --yes supabase@3.6.0
+      # At least 7 days old: .npmrc's min-release-age makes npm refuse newer releases.
+      SUPABASE_CLI: npx --yes supabase@3.5.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
