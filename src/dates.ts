@@ -38,6 +38,16 @@ export function describeDue(iso: string, now = new Date()): { label: string; ton
 	return { label: formatted, tone: 'later' };
 }
 
+const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+/** A heading for a day: "Today", "Tomorrow", else "Friday, Dec 18". */
+export function dayHeading(iso: string, now = new Date()): string {
+	const days = daysFrom(iso, now);
+	if (days === 0) return 'Today';
+	if (days === 1) return 'Tomorrow';
+	return fullDay.format(fromISO(iso));
+}
+
 const clockTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /** A time of day (HH:MM) in the reader's own style, e.g. "3:30 PM" or "15:30". */

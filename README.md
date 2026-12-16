@@ -10,6 +10,7 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   monday`, `Trip dec 24`, `Renew in 2 weeks`. What was understood shows as chips before you add it;
   remove a chip to keep those words as text.
 - Today view: everything due today or overdue, overdue first, with "Move all to today".
+- Upcoming view: the next 7 days, one heading per day (overdue first), to see the week ahead.
 - Select several todos (Select, next to Sort) to complete, move to today or tomorrow, tag or delete
   them together; each can be undone.
 - Checklists: add steps to a todo when editing it; the row shows progress (2/5) and opens to tick
@@ -21,7 +22,7 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   `Standup every weekday`, `Bins every 2 weeks`, `Call grandma every other week` and
   `Water plants every 3 days after done`.
 - Sort by due date or priority without losing your own order.
-- Search across text, notes and tags, combined with the All / Today / Active / Completed filter.
+- Search across text, notes and tags, combined with the All / Today / Upcoming / Active / Completed filter.
 - Drag the handle to reorder, or use the arrow keys on it (Alt+↑/↓ anywhere in a row).
 - Undo for Delete, Clear completed, checking off a repeating todo, moving due dates and Import (button in the toast, or Ctrl/⌘+Z).
 - Shortcuts: <kbd>N</kbd> new task, <kbd>/</kbd> search.

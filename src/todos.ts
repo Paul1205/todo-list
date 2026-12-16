@@ -1,4 +1,4 @@
-import { nextDue, todayISO } from './dates';
+import { addInterval, nextDue, todayISO } from './dates';
 import { NO_REPEAT, readRepeat, savedRepeat, type Repeat } from '../supabase/functions/_shared/repeat';
 import { mergeTodos, sameTodos } from './merge';
 
@@ -144,7 +144,10 @@ export type TodoAction =
 	 */
 	| { type: 'merge'; base: Todo[]; todos: Todo[] };
 
-export const FILTERS = ['All', 'Today', 'Active', 'Completed'] as const;
+export const FILTERS = ['All', 'Today', 'Upcoming', 'Active', 'Completed'] as const;
+
+/** Upcoming covers today and the days after it, this many in all. */
+export const UPCOMING_DAYS = 7;
 
 export type Filter = (typeof FILTERS)[number];
 
@@ -174,6 +177,8 @@ function inFilter(todo: Todo, filter: Filter, today: string): boolean {
 			return true;
 		case 'Today':
 			return isDueBy(todo, today);
+		case 'Upcoming':
+			return isDueBy(todo, addInterval(today, 'daily', UPCOMING_DAYS - 1));
 		default:
 			return todo.status === filter;
 	}
@@ -187,6 +192,29 @@ export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: stri
 			(tag === null || todo.tags.includes(tag)) &&
 			matches(todo, needle),
 	);
+}
+
+/** A day in the Upcoming view and what is due on it; `date` is null for everything overdue. */
+export interface DayGroup {
+	date: string | null;
+	todos: Todo[];
+}
+
+/**
+ * Splits the Upcoming view by day: overdue first, then each date in order. Within a day the todos
+ * keep the order they come in (the view's sort). Days with nothing due are left out.
+ */
+export function groupByDay(todos: readonly Todo[], today: string): DayGroup[] {
+	const groups = new Map<string, DayGroup>();
+	for (const todo of todos) {
+		if (todo.due === null) continue;
+		const key = todo.due < today ? 'overdue' : todo.due;
+		const group = groups.get(key) ?? { date: key === 'overdue' ? null : key, todos: [] };
+		group.todos.push(todo);
+		groups.set(key, group);
+	}
+	// ISO dates sort as strings; overdue goes first.
+	return [...groups.values()].sort((a, b) => (a.date === null ? -1 : b.date === null ? 1 : a.date < b.date ? -1 : 1));
 }
 
 /** Every tag in use, alphabetically. */

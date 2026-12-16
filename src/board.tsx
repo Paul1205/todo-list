@@ -23,6 +23,7 @@ import {
 	saveTodos,
 	sortTodos,
 	todosReducer,
+	UPCOMING_DAYS,
 	type Filter,
 	type Todo,
 	type TodoAction,
@@ -38,6 +39,7 @@ import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
 import { BulkBar } from './bulk-bar';
+import { UpcomingList } from './upcoming-list';
 
 export const UNDO_TIMEOUT_MS = 6000;
 
@@ -265,13 +267,14 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const tagged = activeTag ? ` tagged #${activeTag}` : '';
 	const dueTodos = todos.filter((todo) => isDueBy(todo, today));
 	const overdueIds = dueTodos.filter((todo) => isOverdue(todo, today)).map((todo) => todo.id);
-	const kind = filter === 'All' || filter === 'Today' ? '' : `${filter.toLowerCase()} `;
-	const scope = filter === 'Today' ? ' due today' : '';
+	const byDate = filter === 'Today' || filter === 'Upcoming';
+	const kind = filter === 'All' || byDate ? '' : `${filter.toLowerCase()} `;
+	const scope = filter === 'Today' ? ' due today' : filter === 'Upcoming' ? ` due in the next ${String(UPCOMING_DAYS)} days` : '';
 	const emptyMessage = trimmedQuery
 		? `No ${kind}todos${scope}${tagged} match "${trimmedQuery}".`
-		: filter === 'Today' && !activeTag ? 'Nothing due today.' : `No ${kind}todos${scope}${tagged}.`;
-	// Today shows what is overdue first, whatever order the list is in.
-	const viewSort = filter === 'Today' && sort === 'manual' ? 'due' : sort;
+		: byDate && !activeTag ? `Nothing due${filter === 'Today' ? ' today' : scope.replace(' due', '')}.` : `No ${kind}todos${scope}${tagged}.`;
+	// Today and Upcoming go by date, whatever order the list is in.
+	const viewSort = byDate && sort === 'manual' ? 'due' : sort;
 	const shown = sortTodos(filterTodos(todos, filter, query, activeTag, today), viewSort);
 	// Bulk actions apply to the selected todos still on screen, never to ones a filter hides.
 	const chosen = shown.filter((todo) => selected.has(todo.id));
@@ -382,7 +385,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					</div>
 				) : (
 					<>
-					{filter === 'Today' && overdueIds.length > 0 && (
+					{byDate && overdueIds.length > 0 && (
 						<div className="OverdueBar">
 							<span>{overdueIds.length} overdue</span>
 							<button type="button" className="Button Button--ghost Button--small" onClick={() => { rescheduleMany(overdueIds, today); }}>
@@ -390,24 +393,26 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 							</button>
 						</div>
 					)}
-					<TodoList
-						todos={shown}
-						today={today}
-						canReorder={viewSort === 'manual'}
-						selecting={selecting}
-						selected={selected}
-						select={select}
-						emptyMessage={emptyMessage}
-						remove={remove}
-						handleStatus={toggle}
-						editTodo={editTodo}
-						handleSave={handleSave}
-						reschedule={reschedule}
-						toggleSubtask={toggleSubtask}
-						focusNewTodo={focusNewTodo}
-						move={move}
-						announce={setAnnouncement}
-					/>
+					{(() => {
+						const listProps = {
+							today,
+							selecting,
+							selected,
+							select,
+							remove,
+							handleStatus: toggle,
+							editTodo,
+							handleSave,
+							reschedule,
+							toggleSubtask,
+							focusNewTodo,
+							move,
+							announce: setAnnouncement,
+						};
+						return filter === 'Upcoming'
+							? <UpcomingList {...listProps} todos={shown} emptyMessage={emptyMessage} />
+							: <TodoList {...listProps} todos={shown} canReorder={viewSort === 'manual'} emptyMessage={emptyMessage} />;
+					})()}
 					</>
 				)}
 				<footer className="ListFooter">
@@ -425,7 +430,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 			<p className="Shortcuts">
 				<span><kbd>N</kbd> new task</span>
 				<span><kbd>/</kbd> search</span>
-				{sort === 'manual' && <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> reorder</span>}
+				{viewSort === 'manual' && filter !== 'Upcoming' && <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> reorder</span>}
 				<span><kbd>Ctrl</kbd> <kbd>Z</kbd> undo</span>
 			</p>
 
