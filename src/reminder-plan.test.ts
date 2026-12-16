@@ -34,7 +34,8 @@ describe('planReminders', () => {
 		const before = planReminders({ ...base, todos, now: new Date('2026-12-15T19:59:00Z') });
 		expect(before.messages).toEqual([]);
 		const at = planReminders({ ...base, todos, now: new Date('2026-12-15T20:00:30Z') });
-		expect(at.messages).toEqual([{ key: 'dentist@2026-12-15T15:00', tag: 'todo-dentist', title: 'dentist', body: 'Due now' }]);
+		// About one todo, so it says which: the Done and Snooze buttons act on it.
+		expect(at.messages).toEqual([{ key: 'dentist@2026-12-15T15:00', tag: 'todo-dentist', title: 'dentist', body: 'Due now', target: { todoId: 'dentist', due: '2026-12-15', time: '15:00' } }]);
 		expect(at.sent).toEqual(['dentist@2026-12-15T15:00']);
 		const again = planReminders({ ...base, todos, sent: at.sent, now: new Date('2026-12-15T20:01:00Z') });
 		expect(again.messages).toEqual([]);
@@ -57,6 +58,8 @@ describe('planReminders', () => {
 		const todos = ['a', 'b', 'c', 'd', 'e'].map((id) => todo(id, { due: '2026-12-15', time: '13:00' }));
 		const plan = planReminders({ ...base, todos, now: new Date('2026-12-15T18:00:00Z') });
 		expect(plan.messages).toEqual([expect.objectContaining({ title: '5 tasks due now', body: 'a, b, c and 2 more' })]);
+		// Several at once: no single todo for buttons to act on.
+		expect(plan.messages[0]?.target).toBeUndefined();
 		expect(plan.sent).toHaveLength(5);
 	});
 

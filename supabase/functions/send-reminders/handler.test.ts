@@ -9,6 +9,7 @@ import ece from 'http_ece';
 // @deno-types="@types/web-push"
 import webpush from 'web-push';
 import { handleReminders } from './handler.ts';
+import { actionKey, signAction } from '../_shared/action-token.ts';
 
 const SECRET = '6f1c2d6a-6d0e-4c34-9d63-4a4f9b0f7a11';
 const USER = '11111111-1111-1111-1111-111111111111';
@@ -54,7 +55,8 @@ Deno.test('sends due reminders, encrypted for the device, once, and forgets gone
 		{ endpoint: `${pushUrl}/phone`, user_id: USER, p256dh: phone.p256dh, auth: phone.authText, time_zone: 'Europe/Berlin', last_digest: null, sent: [] as string[] },
 		{ endpoint: `${pushUrl}/laptop`, user_id: USER, p256dh: laptop.p256dh, auth: laptop.authText, time_zone: 'Europe/Berlin', last_digest: null, sent: [] as string[] },
 	];
-	const todos = [
+	let revision = 1;
+	let todos: Record<string, unknown>[] = [
 		{ id: 'a', text: 'Dentist', status: 'Active', due: '2026-12-15', time: '09:00' },
 		{ id: 'b', text: 'Later', status: 'Active', due: '2026-12-15', time: '17:00' },
 		{ id: 'c', text: 'Done', status: 'Completed', due: '2026-12-15', time: '09:00' },
@@ -65,7 +67,22 @@ Deno.test('sends due reminders, encrypted for the device, once, and forgets gone
 		const one = (request.headers.get('accept') ?? '').includes('vnd.pgrst.object');
 		const endpoint = url.searchParams.get('endpoint')?.replace(/^eq\./, '');
 		if (table === 'reminder_runner') return Response.json(one ? { secret: SECRET } : [{ secret: SECRET }]);
-		if (table === 'todo_lists') return Response.json([{ user_id: USER, todos }]);
+		if (table === 'todo_lists' && request.method === 'GET') {
+			// The scheduler reads every list it needs; a button reads one, with its revision.
+			if (url.searchParams.get('select')?.includes('revision')) {
+				assertEquals(url.searchParams.get('user_id'), `eq.${USER}`);
+				return Response.json(one ? { todos, revision } : [{ todos, revision }]);
+			}
+			return Response.json([{ user_id: USER, todos }]);
+		}
+		if (table === 'todo_lists' && request.method === 'PATCH') {
+			// Saved only at the revision it read, as the app does.
+			if (url.searchParams.get('revision') !== `eq.${String(revision)}`) return Response.json([]);
+			const update = await request.json() as { todos: Record<string, unknown>[]; revision: number };
+			todos = update.todos;
+			revision = update.revision;
+			return Response.json([{ revision }]);
+		}
 		if (table === 'push_subscriptions' && request.method === 'GET') return Response.json(rows);
 		const index = rows.findIndex((row) => row.endpoint === endpoint);
 		if (request.method === 'DELETE') rows.splice(index, 1);
@@ -93,9 +110,13 @@ Deno.test('sends due reminders, encrypted for the device, once, and forgets gone
 		// 09:00 in Berlin: the morning summary and the dentist's reminder.
 		const first = await run(SECRET, '2026-12-15T08:00:10Z');
 		assertEquals(await first.json(), { devices: 2, sent: 2, removed: 1, failed: 0 });
+		const actionUrl = `http://localhost:${String(api.addr.port)}/functions/v1/send-reminders`;
+		const token = (pushed[1]?.payload as { token?: string } | undefined)?.token ?? '';
 		assertEquals(pushed.map((p) => p.payload), [
+			// A summary covers several todos: no buttons.
 			{ title: '2 tasks due today', body: 'Dentist, Later', tag: 'todo-list-due' },
-			{ title: 'Dentist', body: 'Due now', tag: 'todo-a' },
+			// A reminder about one todo carries what its Done and Snooze buttons need.
+			{ title: 'Dentist', body: 'Due now', tag: 'todo-a', actionUrl, token },
 		]);
 		assertEquals(pushed[0]?.path, '/phone');
 		assertEquals(pushed[0]?.ttl, '3600');
@@ -108,6 +129,37 @@ Deno.test('sends due reminders, encrypted for the device, once, and forgets gone
 		const second = await run(SECRET, '2026-12-15T08:01:10Z');
 		assertEquals(await second.json(), { devices: 1, sent: 0, removed: 0, failed: 0 });
 		assertEquals(pushed.length, 2);
+
+		// The buttons. The service worker posts the token back; the browser asks first (CORS).
+		const press = (action: string, pressed: string, at = '2026-12-15T08:05:00Z') =>
+			handleReminders(new Request('http://fn/', { method: 'POST', body: JSON.stringify({ action, token: pressed }) }), new Date(at));
+		const preflight = await handleReminders(new Request('http://fn/', { method: 'OPTIONS' }));
+		assertEquals(preflight.headers.get('access-control-allow-methods')?.includes('POST'), true);
+
+		const done = await press('done', token);
+		assertEquals(await done.json(), { outcome: 'done' });
+		assertEquals(done.headers.get('access-control-allow-origin'), '*');
+		assertEquals(todos[0], { id: 'a', text: 'Dentist', status: 'Completed', due: '2026-12-15', time: '09:00' });
+		assertEquals(revision, 2);
+		// Pressed again, or after it changed: nothing to do.
+		assertEquals(await (await press('done', token)).json(), { outcome: 'stale' });
+		assertEquals(revision, 2);
+
+		// Tokens can't be altered, forged or used after they expire.
+		const forged = token.slice(0, -2) + (token.endsWith('AA') ? 'BB' : 'AA');
+		assertEquals((await press('done', forged)).status, 401);
+		const otherKey = await actionKey(webpush.generateVAPIDKeys().privateKey);
+		const target = { userId: USER, todoId: 'b', due: '2026-12-15', time: '17:00', timeZone: 'Europe/Berlin' };
+		assertEquals((await press('snooze', await signAction({ ...target, expires: 1_900_000_000 }, otherKey))).status, 401);
+		const ownKey = await actionKey(vapid.privateKey);
+		assertEquals((await press('snooze', await signAction({ ...target, expires: 1_700_000_000 }, ownKey))).status, 401);
+		assertEquals((await press('explode', await signAction({ ...target, expires: 1_900_000_000 }, ownKey))).status, 400);
+
+		// Snooze at 17:05 in Berlin: an hour on, at 18:05.
+		const snoozed = await press('snooze', await signAction({ ...target, expires: 1_900_000_000 }, ownKey), '2026-12-15T16:05:00Z');
+		assertEquals(await snoozed.json(), { outcome: 'snoozed', due: '2026-12-15', time: '18:05' });
+		assertEquals(todos[1], { id: 'b', text: 'Later', status: 'Active', due: '2026-12-15', time: '18:05' });
+		assertEquals(revision, 3);
 	} finally {
 		await push.shutdown();
 		await api.shutdown();

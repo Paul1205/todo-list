@@ -15,7 +15,8 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "allowImportingTsExtensions": true
   },
   "include": ["src", "supabase/functions/_shared", "e2e", "vite.config.ts", "eslint.config.ts", "playwright.config.ts"]
 }

@@ -150,6 +150,13 @@ Good to know:
   (say, the schedule was off) is skipped rather than sent late. More than three due at once arrive
   as one notification.
 - While a device gets push reminders, it does not also remind on its own, so nothing comes twice.
+- A reminder about one todo has **Done** and **Snooze 1 hour** buttons (Chrome and Edge on
+  Windows, macOS, Android and ChromeOS; Safari shows no buttons). They change the todo in your
+  account without opening the app, and open apps pick the change up within seconds. Done on a
+  repeating todo moves it to its next date, as checking it off does. Each reminder carries a
+  token signed by the function, valid for 7 days and only for that todo as it was then: if the
+  todo was changed or done since, the button does nothing. After updating from a version without
+  the buttons, run **Deploy reminders function** again.
 - Push services only see encrypted messages; the function reads the list with the service role,
   which only exists inside Supabase.
 - `deno test` in `supabase/functions/send-reminders` runs the function against a fake Supabase and
