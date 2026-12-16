@@ -132,7 +132,7 @@ month, well within Supabase's free plan.
 2. Create an access token at **supabase.com → Account → Access Tokens**, and add it to this
    repository under **Settings → Secrets and variables → Actions → Secrets** as
    `SUPABASE_ACCESS_TOKEN`.
-3. Run **Actions → Deploy reminders function → Run workflow**. The first run creates the VAPID
+3. Run **Actions → Deploy Supabase functions → Run workflow**. The first run creates the VAPID
    keys that sign the reminders and keeps them in Supabase (**Edge Functions → Secrets**); later runs
    keep them.
 4. Open [`supabase/reminders.sql`](supabase/reminders.sql), replace `YOUR-PROJECT-REF` with your
@@ -156,8 +156,36 @@ Good to know:
   repeating todo moves it to its next date, as checking it off does. Each reminder carries a
   token signed by the function, valid for 7 days and only for that todo as it was then: if the
   todo was changed or done since, the button does nothing. After updating from a version without
-  the buttons, run **Deploy reminders function** again.
+  the buttons, run **Deploy Supabase functions** again.
 - Push services only see encrypted messages; the function reads the list with the service role,
   which only exists inside Supabase.
 - `deno test` in `supabase/functions/send-reminders` runs the function against a fake Supabase and
   a local push service (CI does too; see `.github/workflows/ci.yml` for the flags).
+
+## Calendar feed (optional)
+
+With sync set up, your dated tasks can show in Google Calendar, Apple Calendar or Outlook. The
+app gives you a private link; the calendar subscribes to it, and a small function,
+`supabase/functions/calendar-feed`, answers it with your active tasks that have a due date: all-day
+events, or 30-minute events at their time. Repeating tasks repeat in the calendar too, where the
+calendar can say it the same way (not "after done", and not monthly on the 29th–31st or yearly on
+Feb 29, which show only their next date).
+
+1. Run [`supabase/schema.sql`](supabase/schema.sql) again in the **SQL Editor** (it adds the
+   `calendar_feeds` table and the `calendar_feed` function).
+2. Run **Actions → Deploy Supabase functions → Run workflow** (with the `SUPABASE_ACCESS_TOKEN`
+   secret from the reminders setup above; make a new token if that one expired). It deploys both
+   functions.
+3. In the app, open the menu and choose **Get calendar link**, then add it to your calendar:
+   - Google Calendar (on the web): **Other calendars → + → From URL**.
+   - Apple Calendar: **File → New Calendar Subscription**.
+   - Outlook: **Add calendar → Subscribe from web**.
+
+Good to know:
+
+- Calendars fetch subscribed links on their own schedule: Google every several hours, others more
+  often. It is for seeing your week, not for reminders.
+- Anyone with the link can see the tasks in it. **New link…** replaces it (the old one stops
+  working) and **Turn off** removes it. Deleting the account removes it too.
+- Times are shown as written, in whatever time zone the calendar is in.
+- `deno test` in `supabase/functions/calendar-feed` runs the function against a fake Supabase.

@@ -16,10 +16,12 @@ async function device(browser: Browser, server: FakeSupabase, todos: unknown[] =
 
 async function signIn(page: Page, email = 'alice@example.com', checkAccessibility = false) {
 	await openMenu(page);
-	if (checkAccessibility) await expectNoViolations(page);
+	// The open menu covers part of the page, which a person cannot reach until it closes: check
+	// the menu (the page itself is checked with the menu closed).
+	if (checkAccessibility) await expectNoViolations(page, '[role="dialog"]');
 	await page.getByLabel('Email').fill(email);
 	await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
-	if (checkAccessibility) await expectNoViolations(page);
+	if (checkAccessibility) await expectNoViolations(page, '[role="dialog"]');
 	await page.getByLabel('Code from the email').fill(CODE);
 	await page.getByRole('button', { name: 'Sign in' }).click();
 	await expect(page.getByText('Signed in as')).toContainText(email);
@@ -37,7 +39,14 @@ test('signs in with an emailed code and keeps two devices in step', async ({ bro
 	expect(otp?.search.get('redirect_to')).toBe('http://localhost:4173/todo-list/');
 	await expect.poll(() => server.texts()).toEqual(sample.map((todo) => todo.text));
 	await expect(laptop.getByText('All changes saved')).toBeVisible();
-	await expectNoViolations(laptop);
+	await expectNoViolations(laptop, '[role="dialog"]');
+
+	// Signed in, the menu offers a calendar link, through the real client library.
+	await laptop.getByRole('button', { name: 'Get calendar link' }).click();
+	const link = laptop.getByRole('textbox', { name: 'Calendar link' });
+	await expect(link).toHaveValue(/^http:\/\/127\.0\.0\.1:54321\/functions\/v1\/calendar-feed\?token=[0-9a-f-]{36}$/);
+	expect(await link.inputValue()).toContain(server.calendarToken ?? 'no token made');
+	await expectNoViolations(laptop, '[role="dialog"]');
 	// Saved as the app saves locally: fields at their defaults left out.
 	expect(server.todos[3]).toEqual({ id: 'd', text: 'Plan weekend trip', status: 'Active', priority: 'low', due: sample[3]?.due });
 

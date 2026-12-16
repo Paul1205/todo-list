@@ -1364,6 +1364,11 @@ textarea::placeholder {
 	transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
+.CalendarPanel-link {
+	width: 100%;
+	font-size: 0.75rem;
+}
+
 .SyncPanel-input:focus-visible {
 	outline: none;
 	border-color: var(--accent);

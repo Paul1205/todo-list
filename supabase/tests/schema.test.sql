@@ -86,6 +86,28 @@ do $$ begin perform public.save_push_subscription('https://push.example/x', 'k',
   exception when insufficient_privilege then raise notice 'ok: anon cannot subscribe'; end $$;
 reset role;
 
+-- Calendar feed
+set role authenticated; select set_config('request.jwt.claim.sub', :'A', false);
+select pg_temp.expect(public.calendar_feed('get') is null, 'no calendar link until asked for');
+select public.calendar_feed('new') as first_feed \gset
+select pg_temp.expect(public.calendar_feed('get') = :'first_feed', 'the link stays the same when read again');
+select public.calendar_feed('new') as second_feed \gset
+select pg_temp.expect(:'second_feed' <> :'first_feed', 'a new link replaces the old one');
+do $$ begin perform * from public.calendar_feeds; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: users cannot read the feed table'; end $$;
+do $$ begin perform public.calendar_feed('steal'); raise exception 'no error'; exception when invalid_parameter_value then raise notice 'ok: unknown feed action rejected'; end $$;
+select set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444444', false);
+select pg_temp.expect(public.calendar_feed('get') is null, 'another user does not see A''s link');
+select public.calendar_feed('off');
+reset role;
+select pg_temp.expect((select count(*) from public.calendar_feeds where user_id = :'A') = 1, 'another user cannot turn A''s link off');
+set role authenticated; select set_config('request.jwt.claim.sub', :'A', false);
+select pg_temp.expect(public.calendar_feed('off') is null and public.calendar_feed('get') is null, 'A turns their link off');
+select public.calendar_feed('new');
+reset role;
+set role anon;
+do $$ begin perform public.calendar_feed('get'); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon has no calendar link'; end $$;
+reset role;
+
 -- Deleting your own account
 set role anon;
 do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot delete an account'; end $$;
@@ -97,6 +119,7 @@ reset role;
 select pg_temp.expect((select count(*) from auth.users where id = :'A') = 0, 'A deleted their own account');
 select pg_temp.expect((select count(*) from public.todo_lists where user_id = :'A') = 0, 'and their list with it');
 select pg_temp.expect((select count(*) from public.push_subscriptions where user_id = :'A') = 0, 'and their devices'' subscriptions');
+select pg_temp.expect((select count(*) from public.calendar_feeds where user_id = :'A') = 0, 'and their calendar link');
 select pg_temp.expect((select count(*) from auth.users) >= 1, 'other users untouched');
 -- A device still holding A's session cannot bring the list back
 set role authenticated;

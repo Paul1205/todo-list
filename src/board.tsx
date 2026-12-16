@@ -40,6 +40,7 @@ import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
 import { BulkBar } from './bulk-bar';
 import { UpcomingList } from './upcoming-list';
+import { CalendarPanel } from './calendar-panel';
 import { readLaunch, withoutLaunch } from './launch';
 
 export const UNDO_TIMEOUT_MS = 6000;
@@ -324,6 +325,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					icon={cloud ? 'cloud' : 'more'}
 				>
 					{cloud && <SyncPanel cloud={sync} />}
+					{cloud && sync.user && <CalendarPanel key={sync.user.id} backend={cloud} announce={setAnnouncement} />}
 					<BackupPanel
 						todos={todos}
 						today={today}

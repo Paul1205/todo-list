@@ -58,6 +58,6 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: './src/setupTests.ts',
     // Playwright's end-to-end tests run separately, against a real browser.
-    exclude: ['e2e/**', 'node_modules/**', 'supabase/functions/send-reminders/**'],
+    exclude: ['e2e/**', 'node_modules/**', 'supabase/functions/**'],
   },
 });

@@ -186,6 +186,53 @@ alter table public.reminder_runner enable row level security;
 revoke all on table public.reminder_runner from anon, authenticated;
 insert into public.reminder_runner default values on conflict do nothing;
 
+-- Calendar feed (optional; see the README): a secret link per user, which the calendar-feed
+-- function answers with the user's dated todos as an iCalendar file that calendar apps subscribe
+-- to. Anyone holding the link can read the feed, so it can be replaced by a new one (which stops
+-- the old one working) or turned off. Users reach the table only through calendar_feed below.
+create table if not exists public.calendar_feeds (
+	user_id uuid primary key references auth.users (id) on delete cascade,
+	token uuid not null unique default gen_random_uuid(),
+	created_at timestamptz not null default now()
+);
+alter table public.calendar_feeds enable row level security;
+revoke all on table public.calendar_feeds from anon, authenticated;
+
+-- feed_action: 'get' returns the signed-in user's link token, or null if they have none;
+-- 'new' makes one (replacing any old one) and returns it; 'off' deletes it and returns null.
+create or replace function public.calendar_feed(feed_action text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	feed uuid;
+begin
+	if auth.uid() is null then
+		raise exception 'not signed in' using errcode = '42501';
+	end if;
+	if not exists (select from auth.users where id = auth.uid()) then
+		raise exception 'This account was deleted. Sign out on this device.' using errcode = '42501';
+	end if;
+	if feed_action = 'get' then
+		select token into feed from public.calendar_feeds where user_id = auth.uid();
+	elsif feed_action = 'new' then
+		insert into public.calendar_feeds (user_id, token) values (auth.uid(), gen_random_uuid())
+		on conflict (user_id) do update set token = excluded.token, created_at = now()
+		returning token into feed;
+	elsif feed_action = 'off' then
+		delete from public.calendar_feeds where user_id = auth.uid();
+	else
+		raise exception 'unknown action' using errcode = '22023';
+	end if;
+	return feed;
+end;
+$$;
+
+revoke all on function public.calendar_feed(text) from public, anon;
+grant execute on function public.calendar_feed(text) to authenticated;
+
 -- Tell open apps when a list changes, so other devices update within a second or two.
 -- Realtime applies the read policy above, so each user only hears about their own list.
 do $$

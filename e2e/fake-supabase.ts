@@ -21,6 +21,7 @@ export class FakeSupabase {
 	todos: Record<string, unknown>[] = [];
 	/** Set once the account is deleted. */
 	deleted = false;
+	calendarToken: string | null = null;
 	/** Every request, for assertions about what the app sent. */
 	requests: { method: string; path: string; search: URLSearchParams; body: unknown }[] = [];
 	/** Tokens of signed-in sessions: one per device. */
@@ -107,6 +108,13 @@ export class FakeSupabase {
 			this.revision += 1;
 			this.todos = todos;
 			return json(200, this.revision);
+		}
+		if (url.pathname === '/rest/v1/rpc/calendar_feed') {
+			// As supabase/schema.sql: get, new (replacing) or off.
+			const { feed_action: action } = body as { feed_action: string };
+			if (action === 'new') this.calendarToken = crypto.randomUUID();
+			if (action === 'off') this.calendarToken = null;
+			return json(200, this.calendarToken);
 		}
 		if (url.pathname === '/rest/v1/rpc/delete_my_account') {
 			// The tokens stay valid until they expire, as real ones do; saving is refused from now on.
