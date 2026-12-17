@@ -129,3 +129,66 @@ test('a wrong code says so', async ({ browser }) => {
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await expectNoViolations(page);
 });
+
+test('shares a list: an invite link brings someone in, and both see each other’s changes', async ({ browser }) => {
+	const server = new FakeSupabase();
+	const alice = await device(browser, server, sample);
+	await signIn(alice);
+	await expect.poll(() => server.texts()).toEqual(sample.map((todo) => todo.text));
+	await alice.keyboard.press('Escape');
+
+	// A new shared list, from the list's name in the header.
+	await alice.getByRole('button', { name: 'My list, switch list' }).click();
+	await expectNoViolations(alice, '[role="dialog"]:popover-open');
+	await alice.getByRole('button', { name: 'New shared list' }).click();
+	await alice.getByLabel('Name of the shared list').fill('Groceries');
+	await alice.getByRole('button', { name: 'Make shared list' }).click();
+	await expect(alice.getByRole('button', { name: 'Groceries, switch list' })).toBeFocused();
+	await expect(rowTexts(alice)).toHaveCount(0);
+	await alice.getByLabel('New todo').fill('Milk');
+	await alice.getByLabel('New todo').press('Enter');
+	await expect.poll(() => server.sharedTexts('Groceries')).toEqual(['Milk']);
+	expect(server.texts()).toEqual(sample.map((todo) => todo.text));
+	await expectNoViolations(alice);
+
+	// The invite link, from the menu.
+	await openMenu(alice);
+	await alice.getByRole('button', { name: 'Get invite link' }).click();
+	const field = alice.getByRole('textbox', { name: 'Invite link' });
+	await expect(field).toHaveValue(/^http:\/\/localhost:4173\/todo-list\/\?join=[0-9a-f-]{36}$/);
+	await expectNoViolations(alice, '[role="dialog"]:popover-open');
+	const link = await field.inputValue();
+
+	// Bob opens it, signs in, and is in the list.
+	const context = await browser.newContext();
+	await server.attach(context);
+	const bob = await context.newPage();
+	await bob.goto(link);
+	await expect(bob.getByText('You were invited to a shared list.')).toBeVisible();
+	await expectNoViolations(bob);
+	await signIn(bob, 'bob@example.com');
+	await bob.keyboard.press('Escape');
+	await expect(bob.getByRole('button', { name: 'Groceries, switch list' })).toBeVisible();
+	await expect(rowTexts(bob)).toHaveText(['Milk']);
+	await expect(bob.getByText('You joined this shared list.')).toBeVisible();
+	expect(new URL(bob.url()).search).toBe('');
+
+	// Bob's change reaches Alice; Alice sees who is in it.
+	await bob.getByLabel('New todo').fill('Eggs');
+	await bob.getByLabel('New todo').press('Enter');
+	await expect.poll(() => server.sharedTexts('Groceries')).toEqual(['Milk', 'Eggs']);
+	await alice.keyboard.press('Escape');
+	await alice.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+	await expect(rowTexts(alice)).toHaveText(['Milk', 'Eggs']);
+	await openMenu(alice);
+	await expect(alice.getByRole('listitem').filter({ hasText: 'bob@example.com' })).toBeVisible();
+
+	// Bob leaves: back on his own list, and Alice's list is hers alone again.
+	await openMenu(bob);
+	await bob.getByRole('button', { name: 'Leave list…' }).click();
+	await expectNoViolations(bob, '[role="dialog"]:popover-open');
+	await bob.getByRole('button', { name: 'Leave', exact: true }).click();
+	await expect(bob.getByRole('button', { name: 'My list, switch list' })).toBeFocused();
+	await expect(bob.getByText('You left "Groceries".')).toBeVisible();
+	expect([...server.shared.values()][0]?.members.map((member) => member.email)).toEqual(['alice@example.com']);
+});

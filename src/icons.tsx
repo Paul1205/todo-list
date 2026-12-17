@@ -118,6 +118,18 @@ const PATHS = {
 			<path d="M4 4v4.5h4.5M12 8v4l2.8 1.8" />
 		</>
 	),
+	people: (
+		<>
+			<circle cx="9" cy="8.5" r="3.2" />
+			<path d="M3.5 19.5a5.5 5.5 0 0 1 11 0M15.5 5.6a3.2 3.2 0 0 1 0 5.8M17.5 14.3a5.5 5.5 0 0 1 3 5.2" />
+		</>
+	),
+	link: (
+		<>
+			<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+			<path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+		</>
+	),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

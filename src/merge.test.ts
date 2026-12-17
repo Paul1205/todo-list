@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mergeTodos } from './merge';
-import { SyncConflictError, loadBase, loadOwner, saveBase, syncDevice, syncList } from './cloud';
+import { SyncConflictError, loadBase, loadOwner, saveBase, syncDevice, syncList, ownTarget } from './cloud';
 import { ALICE, FakeServer, fakeBackend } from './fake-cloud';
 import { ACTIVE, COMPLETED, EMPTY_FIELDS, STORAGE_KEY, readSavedTodos, saveTodos, todosReducer, type Todo } from './todos';
 import { beforeEach } from 'vitest';
@@ -119,7 +119,7 @@ describe('syncList', () => {
 	it('creates the list on the server the first time', async () => {
 		const server = new FakeServer();
 		const backend = fakeBackend(server);
-		const result = await syncList(backend, ALICE.id, [todo('a')], []);
+		const result = await syncList(ownTarget(backend, ALICE.id), [todo('a')], []);
 		expect(backend.save).toHaveBeenCalledWith(0, [todo('a')]);
 		expect(result).toEqual({ revision: 1, todos: [todo('a')] });
 		expect(server.texts()).toEqual(['a']);
@@ -129,7 +129,7 @@ describe('syncList', () => {
 		const server = new FakeServer();
 		server.put([todo('a')]);
 		const backend = fakeBackend(server);
-		await syncList(backend, ALICE.id, [todo('a')], [todo('a')]);
+		await syncList(ownTarget(backend, ALICE.id), [todo('a')], [todo('a')]);
 		expect(backend.save).not.toHaveBeenCalled();
 	});
 
@@ -138,7 +138,7 @@ describe('syncList', () => {
 		server.put([todo('a'), todo('b')]);
 		const backend = fakeBackend(server);
 		server.beforeNextSave = () => { server.put([todo('a'), todo('b'), todo('from phone')]); };
-		const result = await syncList(backend, ALICE.id, [todo('a', { status: COMPLETED }), todo('b')], [todo('a'), todo('b')]);
+		const result = await syncList(ownTarget(backend, ALICE.id), [todo('a', { status: COMPLETED }), todo('b')], [todo('a'), todo('b')]);
 		expect(backend.save).toHaveBeenCalledTimes(2);
 		expect(texts(result.todos)).toEqual(['a', 'b', 'from phone']);
 		expect(result.todos[0]?.status).toBe(COMPLETED);
@@ -150,7 +150,7 @@ describe('syncList', () => {
 		const server = new FakeServer();
 		const backend = fakeBackend(server);
 		backend.save.mockResolvedValue(null);
-		await expect(syncList(backend, ALICE.id, [todo('a')], [])).rejects.toBeInstanceOf(SyncConflictError);
+		await expect(syncList(ownTarget(backend, ALICE.id), [todo('a')], [])).rejects.toBeInstanceOf(SyncConflictError);
 		expect(backend.save).toHaveBeenCalledTimes(5);
 	});
 });

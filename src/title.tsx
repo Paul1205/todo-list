@@ -5,8 +5,11 @@ import { dateFromISO } from './dates';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
-/** The header; `children` are extra buttons shown before the theme switch. */
-export const Title = memo(function Title({ today, children }: { today: string; children?: ReactNode }) {
+/**
+ * The header; `heading` replaces the app's name (with the list switcher, when signed in), and
+ * `children` are extra buttons shown before the theme switch.
+ */
+export const Title = memo(function Title({ today, heading, children }: { today: string; heading?: ReactNode; children?: ReactNode }) {
 	const [theme, toggleTheme] = useTheme();
 	const next = theme === 'dark' ? 'light' : 'dark';
 
@@ -14,7 +17,7 @@ export const Title = memo(function Title({ today, children }: { today: string; c
 		<header className="Header">
 			<div>
 				<p className="Header-date">{dateFormat.format(dateFromISO(today))}</p>
-				<h1>To-do list</h1>
+				<h1>{heading ?? 'To-do list'}</h1>
 			</div>
 			<div className="Header-actions">
 				<button

@@ -603,29 +603,29 @@ export function toSaved({ id, text, status, priority, due, time, start, notes, t
 }
 
 /** The saved list, or null if nothing is saved or storage is unavailable. */
-export function readSavedTodos(): Todo[] | null {
+export function readSavedTodos(key = STORAGE_KEY): Todo[] | null {
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
+		const raw = localStorage.getItem(key);
 		return raw === null ? null : parseTodos(raw);
 	} catch {
 		return null;
 	}
 }
 
-export function loadTodos(): Todo[] {
+export function loadTodos(key = STORAGE_KEY): Todo[] {
 	try {
-		return parseTodos(localStorage.getItem(STORAGE_KEY));
+		return parseTodos(localStorage.getItem(key));
 	} catch {
 		return []; // Storage unavailable (e.g. blocked by browser settings).
 	}
 }
 
-export function saveTodos(todos: Todo[]): void {
+export function saveTodos(todos: Todo[], key = STORAGE_KEY): void {
 	try {
 		// Leaving out edit mode also means a tab that re-saves data it just received from another
 		// tab writes the identical string, which fires no further storage event and so cannot
 		// start a ping-pong between tabs.
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(todos.map(toSaved)));
+		localStorage.setItem(key, JSON.stringify(todos.map(toSaved)));
 	} catch {
 		// Storage full or unavailable (e.g. private mode): keep working in memory.
 	}

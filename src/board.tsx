@@ -38,7 +38,10 @@ import { useSort } from './use-sort';
 import { BackupPanel } from './backup-panel';
 import { useReminders } from './reminders';
 import { usePersistentStorage } from './use-persistent-storage';
-import type { CloudBackend } from './cloud';
+import { forgetSharedList, sharedKey, type CloudBackend } from './cloud';
+import { ListSwitcher, OWN_LIST } from './list-switcher';
+import { SharingPanel } from './sharing-panel';
+import { loadPendingInvite, savePendingInvite, useSharedLists } from './use-shared-lists';
 import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
@@ -72,8 +75,24 @@ interface Undo {
 	focusId: string | null;
 }
 
-export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBackend | null }) {
-	const [todos, dispatch] = useReducer(todosReducer, undefined, loadTodos);
+interface BoardProps {
+	cloud?: CloudBackend | null;
+	/** The shared list shown, or null (the default) for the user's own list. */
+	listId?: string | null;
+	/** Shows another list, optionally with something to tell the person there. */
+	switchList?: (listId: string | null, options?: { notice?: string; focus?: boolean }) => void;
+	/** Something to tell the person, carried over from the list shown before. */
+	notice?: string | null;
+	/** Put focus on the list's name, after switching to it from the list menu. */
+	focusTitle?: boolean;
+}
+
+const noSwitch = () => undefined;
+
+export const Board = memo(function Board({ cloud = null, listId = null, switchList = noSwitch, notice = null, focusTitle = false }: BoardProps) {
+	// Each list is kept under its own key: the user's own list under STORAGE_KEY.
+	const storageKey = listId === null ? STORAGE_KEY : sharedKey(listId);
+	const [todos, dispatch] = useReducer(todosReducer, storageKey, loadTodos);
 	const today = useToday();
 	const todayRef = useRef(today);
 	useLayoutEffect(() => {
@@ -106,9 +125,6 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	// After Undo, focus the first restored row (or the new-todo input if a filter hides it).
 	const focusAfterUndo = useRef<string | null>(null);
 
-	useEffect(() => {
-		saveTodos(todos);
-	}, [todos]);
 
 	// What has been in Recently deleted for TRASH_DAYS goes for good: on opening, and each day.
 	useEffect(() => {
@@ -128,12 +144,12 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 		const onStorage = (event: StorageEvent) => {
 			if (event.storageArea !== localStorage) return;
 			// key is null when another tab called localStorage.clear().
-			if (event.key !== STORAGE_KEY && event.key !== null) return;
-			dispatch({ type: 'sync', todos: parseTodos(event.newValue) });
+			if (event.key !== storageKey && event.key !== null) return;
+			dispatch({ type: 'sync', todos: parseTodos(event.key === null ? null : event.newValue) });
 		};
 		window.addEventListener('storage', onStorage);
 		return () => { window.removeEventListener('storage', onStorage); };
-	}, []);
+	}, [storageKey]);
 
 	// The undo offer expires.
 	useEffect(() => {
@@ -357,8 +373,93 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const dismissUndo = useCallback(() => { setUndo(null); }, []);
 
 	const storage = usePersistentStorage(todos.length > 0);
-	const sync = useCloudSync(cloud, todos, dispatch);
-	const reminders = useReminders(todos, today, { backend: cloud, userId: sync.user === undefined ? undefined : sync.user?.id ?? null });
+	const [message, setMessage] = useState<string | null>(notice);
+	const listNameRef = useRef<string | null>(null);
+	const onListGone = useCallback((gone: string) => {
+		forgetSharedList(gone);
+		const name = listNameRef.current;
+		switchList(null, { notice: `You are no longer in ${name === null ? 'that shared list' : `"${name}"`}: you left it on another device, the owner removed you, or it was deleted.` });
+	}, [switchList]);
+	const sync = useCloudSync(cloud, todos, dispatch, { listId, onListGone });
+	const userId = sync.user?.id ?? null;
+	// Read when saving, not a reason to save: saving again when sign-in is checked could write
+	// this tab's list over a newer one another tab saved meanwhile.
+	const signedOutRef = useRef(false);
+	useLayoutEffect(() => {
+		signedOutRef.current = sync.user === null;
+	}, [sync.user]);
+	useEffect(() => {
+		// Signed out, a shared list is no longer this device's to keep: signing out cleared it.
+		if (listId !== null && signedOutRef.current) return;
+		saveTodos(todos, storageKey);
+	}, [todos, storageKey, listId]);
+	const shared = useSharedLists(cloud, sync.user === undefined ? undefined : userId);
+	const refreshLists = shared.refresh;
+	const currentList = listId === null ? null : shared.lists.find((list) => list.id === listId) ?? null;
+	useLayoutEffect(() => {
+		if (currentList) listNameRef.current = currentList.name;
+	}, [currentList]);
+	// Reminders and the app's badge are for the user's own list, whichever list is on screen.
+	const [ownTodos] = useState(() => (listId === null ? null : loadTodos()));
+	const reminders = useReminders(ownTodos ?? todos, today, { backend: cloud, userId: sync.user === undefined ? undefined : userId });
+	const listSwitcherRef = useRef<HTMLButtonElement>(null);
+
+	// A shared list needs its account: signed out (here or in another tab), show the user's own.
+	useEffect(() => {
+		if (listId !== null && sync.user === null) switchList(null);
+	}, [listId, sync.user, switchList]);
+
+	// The server no longer lists it: left on another device, removed, or deleted.
+	useEffect(() => {
+		if (listId !== null && shared.fresh && !shared.fresh.some((list) => list.id === listId)) onListGone(listId);
+	}, [listId, shared.fresh, onListGone]);
+
+	// Once the list's name is on screen (it waits for the sign-in check).
+	const focusTitlePending = useRef(focusTitle);
+	useEffect(() => {
+		if (!focusTitlePending.current || !listSwitcherRef.current) return;
+		focusTitlePending.current = false;
+		listSwitcherRef.current.focus();
+	});
+
+	// An invite link: join once signed in (the invite waits in this tab until then).
+	const [invite, setInvite] = useState(() => {
+		const opened = launch.join ?? loadPendingInvite();
+		if (opened !== null && cloud) savePendingInvite(opened);
+		return cloud ? opened : null;
+	});
+	useEffect(() => {
+		if (!cloud || !userId || invite === null) return;
+		let active = true;
+		cloud.joinSharedList(invite).then(
+			async (joined) => {
+				savePendingInvite(null);
+				await refreshLists();
+				if (!active) return;
+				setInvite(null);
+				switchList(joined, { notice: 'You joined this shared list. Everyone in it sees your changes.', focus: true });
+			},
+			(caught: unknown) => {
+				if (!active) return;
+				savePendingInvite(null);
+				setInvite(null);
+				setMessage(caught instanceof Error ? caught.message : 'Joining the shared list failed.');
+			},
+		);
+		return () => { active = false; };
+	}, [cloud, userId, invite, refreshLists, switchList]);
+
+	const createList = useCallback(async (name: string) => {
+		if (!cloud) return;
+		const created = await cloud.createSharedList(name, []);
+		await refreshLists();
+		switchList(created, { focus: true, notice: `Made "${name}". Invite people from the menu at the top right.` });
+	}, [cloud, refreshLists, switchList]);
+	const listGoneByChoice = useCallback((said: string) => {
+		if (listId !== null) forgetSharedList(listId);
+		void refreshLists();
+		switchList(null, { notice: said, focus: true });
+	}, [listId, refreshLists, switchList]);
 
 	const live = todos.filter(isLive);
 	const deleted = deletedTodos(todos);
@@ -371,7 +472,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const trimmedQuery = query.trim();
 	const tagged = activeTag ? ` tagged #${activeTag}` : '';
 	const dueTodos = dueNow(todos, today);
-	useAppBadge(dueTodos.length);
+	useAppBadge(ownTodos ? dueNow(ownTodos, today).length : dueTodos.length);
 	const overdueIds = dueTodos.filter((todo) => isOverdue(todo, today)).map((todo) => todo.id);
 	const byDate = filter === 'Today' || filter === 'Upcoming';
 	const kind = filter === 'All' || byDate ? '' : `${filter.toLowerCase()} `;
@@ -420,15 +521,38 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 
 	return (
 		<div className="Board">
-			<Title today={today}>
+			<Title
+				today={today}
+				heading={cloud && sync.user ? (
+					<ListSwitcher
+						name={listId === null ? OWN_LIST : currentList?.name ?? 'Shared list'}
+						lists={shared.lists}
+						currentId={listId}
+						buttonRef={listSwitcherRef}
+						onSwitch={(id) => { switchList(id, { focus: true }); }}
+						onCreate={createList}
+					/>
+				) : undefined}
+			>
 				<AppMenu
 					{...(cloud ? syncSummary(sync) : { label: 'Backup and reminders' })}
 					title={cloud ? 'Sync and backup' : 'Backup and reminders'}
 					icon={cloud ? 'cloud' : 'more'}
 				>
 					{cloud && <SyncPanel cloud={sync} />}
+					{cloud && sync.user && currentList && (
+						<SharingPanel
+							key={currentList.id}
+							backend={cloud}
+							list={currentList}
+							userId={sync.user.id}
+							announce={setAnnouncement}
+							onChanged={refreshLists}
+							onGone={listGoneByChoice}
+						/>
+					)}
 					{cloud && sync.user && <CalendarPanel key={sync.user.id} backend={cloud} announce={setAnnouncement} />}
-					{cloud && sync.user && <VersionsPanel key={`versions-${sync.user.id}`} backend={cloud} restore={restoreVersion} />}
+					{cloud && sync.user && listId === null && <VersionsPanel key={`versions-${sync.user.id}`} backend={cloud} restore={restoreVersion} />}
 					<BackupPanel
 						todos={todos}
 						today={today}
@@ -439,6 +563,28 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					/>
 				</AppMenu>
 			</Title>
+
+			{(message !== null || (invite !== null && sync.user === null)) && (
+				<div className="Notice" role="status">
+					<p className="Notice-text">
+						{message ?? 'You were invited to a shared list. Sign in from the menu at the top right to join it.'}
+					</p>
+					<button
+						type="button"
+						className="IconButton"
+						aria-label="Dismiss"
+						onClick={() => {
+							if (message === null) {
+								savePendingInvite(null);
+								setInvite(null);
+							}
+							setMessage(null);
+						}}
+					>
+						<Icon name="x" width={16} height={16} />
+					</button>
+				</div>
+			)}
 
 			<div className="Progress">
 				<div
