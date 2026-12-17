@@ -13,10 +13,14 @@ export interface Launch {
 	focusNew: boolean;
 	/** Text shared from another app, for the new-todo box: the person still chooses to add it. */
 	shared: string | null;
+	/** An invite to a shared list (the link from Share this list). */
+	join: string | null;
 }
 
 const VIEWS: Record<string, Filter> = { today: 'Today', upcoming: 'Upcoming' };
-const PARAMS = ['view', 'new', 'shared_title', 'shared_text', 'shared_url'];
+const PARAMS = ['view', 'new', 'shared_title', 'shared_text', 'shared_url', 'join'];
+
+const INVITE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Longer than this, shared text is cut: a whole article pasted as a todo helps no one. */
 const MAX_SHARED = 500;
@@ -40,6 +44,7 @@ export function readLaunch(href: string): Launch {
 		filter: VIEWS[params.get('view') ?? ''] ?? null,
 		focusNew: params.has('new') || shared !== null,
 		shared,
+		join: INVITE.test(params.get('join') ?? '') ? params.get('join') : null,
 	};
 }
 

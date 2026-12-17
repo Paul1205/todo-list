@@ -10,11 +10,11 @@ const BASE = 'https://paul1205.github.io/todo-list/';
 
 describe('reading the launch address', () => {
 	it('reads the shortcuts', () => {
-		expect(readLaunch(`${BASE}?view=today`)).toEqual({ filter: 'Today', focusNew: false, shared: null });
-		expect(readLaunch(`${BASE}?view=upcoming`)).toEqual({ filter: 'Upcoming', focusNew: false, shared: null });
-		expect(readLaunch(`${BASE}?new`)).toEqual({ filter: null, focusNew: true, shared: null });
-		expect(readLaunch(`${BASE}?view=nonsense`)).toEqual({ filter: null, focusNew: false, shared: null });
-		expect(readLaunch(BASE)).toEqual({ filter: null, focusNew: false, shared: null });
+		expect(readLaunch(`${BASE}?view=today`)).toEqual({ filter: 'Today', focusNew: false, shared: null, join: null });
+		expect(readLaunch(`${BASE}?view=upcoming`)).toEqual({ filter: 'Upcoming', focusNew: false, shared: null, join: null });
+		expect(readLaunch(`${BASE}?new`)).toEqual({ filter: null, focusNew: true, shared: null, join: null });
+		expect(readLaunch(`${BASE}?view=nonsense`)).toEqual({ filter: null, focusNew: false, shared: null, join: null });
+		expect(readLaunch(BASE)).toEqual({ filter: null, focusNew: false, shared: null, join: null });
 	});
 
 	it('joins what was shared without repeating it', () => {
@@ -23,7 +23,7 @@ describe('reading the launch address', () => {
 		expect(sharedText('Same', 'Same', '')).toBe('Same');
 		expect(sharedText('  ', '\n', '')).toBeNull();
 		expect(sharedText('', 'x'.repeat(600), '')).toHaveLength(500);
-		expect(readLaunch(`${BASE}?shared_title=Milk&shared_text=&shared_url=`)).toEqual({ filter: null, focusNew: true, shared: 'Milk' });
+		expect(readLaunch(`${BASE}?shared_title=Milk&shared_text=&shared_url=`)).toEqual({ filter: null, focusNew: true, shared: 'Milk', join: null });
 	});
 
 	it('takes only its own parameters out of the address', () => {

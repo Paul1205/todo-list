@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Icon, type IconName } from './icons';
 
 /** Browsers since 2024 have popovers: they close on Esc or a click outside and sit above the page. */
@@ -15,6 +15,11 @@ interface AppMenuProps {
 	icon: IconName;
 	/** Shown as a coloured dot on the button; leave out for none. */
 	dot?: string;
+	/** Visible text: the button shows it, with a chevron, in place of the icon. */
+	text?: string;
+	/** Which edge of the button the panel lines up with: the end (right) by default. */
+	align?: 'start' | 'end';
+	buttonRef?: RefObject<HTMLButtonElement | null>;
 	children: ReactNode;
 }
 
@@ -22,10 +27,11 @@ interface AppMenuProps {
  * A button in the header that opens a panel under it. The panel's contents stay mounted while it
  * is closed, so a half-finished sign-in survives closing and reopening it.
  */
-export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
+export function AppMenu({ label, title, icon, dot, text, align = 'end', buttonRef: givenRef, children }: AppMenuProps) {
 	const id = useId();
 	const [open, setOpen] = useState(false);
-	const buttonRef = useRef<HTMLButtonElement>(null);
+	const ownRef = useRef<HTMLButtonElement>(null);
+	const buttonRef = givenRef ?? ownRef;
 	const panelRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -36,7 +42,8 @@ export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
 		const place = () => {
 			const rect = button.getBoundingClientRect();
 			panel.style.top = `${String(rect.bottom + window.scrollY + GAP)}px`;
-			panel.style.right = `${String(document.documentElement.clientWidth - rect.right - window.scrollX)}px`;
+			if (align === 'start') panel.style.left = `${String(rect.left + window.scrollX)}px`;
+			else panel.style.right = `${String(document.documentElement.clientWidth - rect.right - window.scrollX)}px`;
 		};
 		const beforeToggle = (event: ToggleEvent) => {
 			if (event.newState === 'open') place();
@@ -52,7 +59,7 @@ export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
 			panel.removeEventListener('toggle', toggle);
 			window.removeEventListener('resize', place);
 		};
-	}, []);
+	}, [align, buttonRef]);
 
 	// Without popovers, the button shows and hides the panel itself, and Esc closes it from
 	// anywhere on the page, as a popover does, even if focus has left the panel.
@@ -66,22 +73,23 @@ export function AppMenu({ label, title, icon, dot, children }: AppMenuProps) {
 		};
 		document.addEventListener('keydown', closeOnEscape);
 		return () => { document.removeEventListener('keydown', closeOnEscape); };
-	}, [open]);
+	}, [open, buttonRef]);
 
 	return (
-		<div className="AppMenu">
+		<div className={`AppMenu${align === 'start' ? ' AppMenu--start' : ''}`}>
 			<button
 				ref={buttonRef}
 				type="button"
-				className="IconButton HeaderButton AppMenu-button"
+				className={text === undefined ? 'IconButton HeaderButton AppMenu-button' : 'AppMenu-textButton'}
 				aria-label={label}
-				title={label}
+				title={text === undefined ? label : undefined}
 				aria-expanded={open}
 				aria-controls={id}
 				popoverTarget={SUPPORTS_POPOVER ? id : undefined}
 				onClick={SUPPORTS_POPOVER ? undefined : () => { setOpen((wasOpen) => !wasOpen); }}
 			>
-				<Icon name={icon} />
+				{text === undefined ? <Icon name={icon} /> : <span className="AppMenu-text">{text}</span>}
+				{text !== undefined && <Icon name="chevron" className="AppMenu-chevron" width={20} height={20} />}
 				{dot && <span className="AppMenu-dot" data-status={dot} />}
 			</button>
 			<div

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch } from 'react';
-import { detachDevice, forgetDevice, syncDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
+import { detachDevice, forgetDevice, isListGone, syncDevice, syncOtherLists, syncSharedDevice, withSyncLock, type CloudBackend, type CloudUser } from './cloud';
 import { sameTodos } from './merge';
 import { readSavedTodos, type Todo, type TodoAction } from './todos';
 import { deviceEndpoint } from './push';
@@ -58,8 +58,21 @@ function forgetPush(): void {
 	}
 }
 
-export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispatch: Dispatch<TodoAction>): CloudSync {
-	const [user, setUser] = useState<CloudUser | null | undefined>(backend ? undefined : null);
+/** Which list a board shows: a shared list's id, or null for the user's own. */
+export interface SyncOptions {
+	listId: string | null;
+	/** Called when the user turns out to be no longer in the shared list on screen. */
+	onListGone?: (listId: string) => void;
+}
+
+/** Who was last signed in, per backend: a board for another list starts from it rather than from "checking". */
+const lastUser = new WeakMap<CloudBackend, CloudUser | null>();
+
+export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispatch: Dispatch<TodoAction>, { listId, onListGone }: SyncOptions = { listId: null }): CloudSync {
+	const [user, setUser] = useState<CloudUser | null | undefined>(() => (backend ? lastUser.get(backend) : null));
+	useEffect(() => {
+		if (backend && user !== undefined) lastUser.set(backend, user);
+	}, [backend, user]);
 	const [status, setStatus] = useState<SyncStatus>('idle');
 	const [error, setError] = useState<string | null>(null);
 	const [notice, setNotice] = useState<string | null>(null);
@@ -78,10 +91,21 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 	const [agreedList, setAgreedList] = useState<{ userId: string; todos: Todo[] } | null>(null);
 	const running = useRef<Promise<boolean> | null>(null);
 	const again = useRef(false);
+	const goneRef = useRef(onListGone);
+	useLayoutEffect(() => {
+		goneRef.current = onListGone;
+	}, [onListGone]);
 
 	const syncOnce = useCallback(async (userId: string) => {
 		if (!backend) return;
-		const result = await withSyncLock(() => syncDevice(backend, userId, todosRef.current));
+		const result = await withSyncLock(async () => {
+			const synced = listId === null
+				? await syncDevice(backend, userId, todosRef.current)
+				: await syncSharedDevice(backend, userId, listId, todosRef.current);
+			// Then whatever is still waiting in the other lists, e.g. changed just before switching.
+			if (synced) await syncOtherLists(backend, userId, listId);
+			return synced;
+		});
 		if (!result || userRef.current?.id !== userId) return;
 		agreed.current = result.agreed;
 		setAgreedList({ userId, todos: result.agreed });
@@ -89,7 +113,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		// todosRef) and keeps the same list when nothing changed.
 		if (result.replacedOtherAccount) dispatch({ type: 'replace', todos: result.list });
 		else dispatch({ type: 'merge', base: result.before, todos: result.list });
-	}, [backend, dispatch]);
+	}, [backend, dispatch, listId]);
 
 	/** Syncs now, or once more after the sync in progress. Resolves to whether it worked. */
 	const sync = useCallback((): Promise<boolean> => {
@@ -117,6 +141,11 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 				setError(null);
 				return true;
 			} catch (caught) {
+				if (listId !== null && isListGone(caught)) {
+					setStatus('idle');
+					goneRef.current?.(listId);
+					return false;
+				}
 				const gone = userRef.current;
 				if (gone && ACCOUNT_DELETED.test(messageOf(caught))) {
 					// Deleted on another device: nothing here can be saved to it any more. Keep the list
@@ -145,7 +174,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		};
 		running.current = run();
 		return running.current;
-	}, [backend, syncOnce]);
+	}, [backend, syncOnce, listId]);
 
 	// Who is signed in, now and as it changes (including a sign-in link opened in this tab).
 	useEffect(() => {
@@ -170,7 +199,9 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		agreed.current = null;
 		if (!backend || !userId) return;
 		void sync();
-		const stop = backend.subscribe(userId, () => { void sync(); });
+		const stop = listId === null
+			? backend.subscribe(userId, () => { void sync(); })
+			: backend.subscribeShared(listId, () => { void sync(); });
 		const onOnline = () => { void sync(); };
 		const onVisible = () => { if (document.visibilityState === 'visible') void sync(); };
 		window.addEventListener('online', onOnline);
@@ -180,7 +211,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 			window.removeEventListener('online', onOnline);
 			document.removeEventListener('visibilitychange', onVisible);
 		};
-	}, [backend, userId, sync]);
+	}, [backend, userId, sync, listId]);
 
 	// Send local changes shortly after they stop.
 	useEffect(() => {
@@ -229,15 +260,25 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 		// the server has, then clear it in the same step, so a change made meanwhile in another tab
 		// is either saved or blocks the sign-out, never dropped.
 		const signOutError = await withSyncLock(async () => {
+			// Shared lists first: changes still waiting in them must reach the server too.
+			try {
+				if (listId !== null) await syncSharedDevice(backend, current.id, listId, todosRef.current).catch((caught: unknown) => {
+					if (!isListGone(caught)) throw caught;
+				});
+				await syncOtherLists(backend, current.id, null, true);
+			} catch {
+				throw new Error(failed);
+			}
 			let cleared = false;
 			for (let attempt = 0; attempt < 3 && !cleared; attempt++) {
 				let result;
 				try {
-					result = await syncDevice(backend, current.id, todosRef.current);
+					// The list on screen may be a shared one: the user's own is then only in storage.
+					result = await syncDevice(backend, current.id, listId === null ? todosRef.current : []);
 				} catch {
 					throw new Error(failed);
 				}
-				if (result && !sameTodos(readSavedTodos() ?? todosRef.current, result.agreed)) continue;
+				if (result && !sameTodos(readSavedTodos() ?? (listId === null ? todosRef.current : []), result.agreed)) continue;
 				userRef.current = null;
 				forgetDevice(current.id);
 				cleared = true;
@@ -273,7 +314,7 @@ export function useCloudSync(backend: CloudBackend | null, todos: Todo[], dispat
 			// Other tabs find out from the auth library instead.
 		}
 		setUser(null);
-	}, [backend, sync, dispatch]);
+	}, [backend, sync, dispatch, listId]);
 
 	const deleteAccount = useCallback(async () => {
 		const current = userRef.current;

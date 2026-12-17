@@ -223,8 +223,11 @@ describe('backup', () => {
 	it('asks the browser to keep the data once there is some, and says whether it agreed', async () => {
 		const user = userEvent.setup();
 		const persist = vi.fn(() => Promise.resolve(true));
-		vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, {
-			storage: { persisted: vi.fn(() => Promise.resolve(false)), persist },
+		vi.stubGlobal('navigator', Object.defineProperties(Object.create(navigator) as Navigator, {
+			storage: { value: { persisted: vi.fn(() => Promise.resolve(false)), persist } },
+			// Read by the install section: the copy's own getters would throw.
+			userAgent: { value: navigator.userAgent },
+			maxTouchPoints: { value: 0 },
 		}));
 		render(<App />);
 		await openPanel(user);

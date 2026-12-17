@@ -1,4 +1,4 @@
-import { Board } from './board';
+import { ListHost } from './list-host';
 import { UpdateToast } from './update-toast';
 import { cloudConfig, supabaseBackend } from './cloud';
 
@@ -10,7 +10,7 @@ const cloud = config ? supabaseBackend(config) : null;
 export function App() {
 	return (
 		<main className="App">
-			<Board cloud={cloud} />
+			<ListHost cloud={cloud} />
 			<UpdateToast />
 		</main>
 	);

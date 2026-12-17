@@ -1,6 +1,6 @@
 import { mergeTodos, sameTodos } from './merge';
 import type { PushDevice } from './push';
-import { readSavedTodos, saveTodos, toSaved, toTodos, type Todo } from './todos';
+import { STORAGE_KEY, readSavedTodos, saveTodos, toSaved, toTodos, type Todo } from './todos';
 
 /** A signed-in user. */
 export interface CloudUser {
@@ -50,6 +50,60 @@ export interface CloudBackend {
 	listVersions(): Promise<ListVersion[]>;
 	/** The todos in one of them. */
 	loadVersion(id: number): Promise<Todo[]>;
+	/** The shared lists the signed-in user is in. */
+	listSharedLists(): Promise<SharedListInfo[]>;
+	/** Makes a shared list with the signed-in user in it, and returns its id. */
+	createSharedList(name: string, todos: Todo[]): Promise<string>;
+	/** A shared list as the server has it, or null if the user is not (or no longer) in it. */
+	loadShared(listId: string): Promise<RemoteList | null>;
+	/** As save, for a shared list. Throws ListGoneError if the user is no longer in it. */
+	saveShared(listId: string, expectedRevision: number, todos: Todo[]): Promise<number | null>;
+	/** Calls `onChange` when the shared list changes on the server. */
+	subscribeShared(listId: string, onChange: () => void): () => void;
+	renameSharedList(listId: string, name: string): Promise<void>;
+	/** The list's invite link: 'get' reads it (null if there is none), 'new' replaces it, 'off' turns it off (null). */
+	sharedInvite(listId: string, action: InviteAction): Promise<string | null>;
+	/** Joins the list an invite is for, and returns the list's id. */
+	joinSharedList(invite: string): Promise<string>;
+	leaveSharedList(listId: string): Promise<void>;
+	/** The owner takes someone out of the list. */
+	removeListMember(listId: string, userId: string): Promise<void>;
+	/** The owner deletes the list for everyone in it. */
+	deleteSharedList(listId: string): Promise<void>;
+}
+
+export type InviteAction = 'get' | 'new' | 'off';
+
+/** Someone in a shared list. */
+export interface ListMember {
+	userId: string;
+	email: string | null;
+}
+
+/** A shared list, without its todos. */
+export interface SharedListInfo {
+	id: string;
+	name: string;
+	ownerId: string;
+	/** Everyone in it, in the order they joined. */
+	members: ListMember[];
+}
+
+/** The longest name a shared list may have (as in supabase/schema.sql). */
+export const MAX_LIST_NAME = 80;
+
+/** What the database says when someone saves a shared list they are no longer in. */
+const NOT_IN_LIST = /no longer in this shared list/i;
+
+/** The user is no longer in a shared list: they left on another device, were removed, or it was deleted. */
+export class ListGoneError extends Error {
+	constructor() {
+		super('You are no longer in this shared list.');
+	}
+}
+
+export function isListGone(error: unknown): boolean {
+	return error instanceof ListGoneError || (error instanceof Error && NOT_IN_LIST.test(error.message));
 }
 
 export type CalendarAction = 'get' | 'new' | 'off';
@@ -61,6 +115,33 @@ export interface ListVersion {
 	savedAt: string;
 	/** Todos in it, not counting those in Recently deleted. */
 	count: number;
+}
+
+/** Where a list is saved on the server: the user's own list, or a shared one. */
+export interface SyncTarget {
+	load(): Promise<RemoteList>;
+	save(expectedRevision: number, todos: Todo[]): Promise<number | null>;
+}
+
+export function ownTarget(backend: CloudBackend, userId: string): SyncTarget {
+	return { load: () => backend.load(userId), save: (revision, todos) => backend.save(revision, todos) };
+}
+
+export function sharedTarget(backend: CloudBackend, listId: string): SyncTarget {
+	return {
+		async load() {
+			const remote = await backend.loadShared(listId);
+			if (!remote) throw new ListGoneError();
+			return remote;
+		},
+		async save(revision, todos) {
+			try {
+				return await backend.saveShared(listId, revision, todos);
+			} catch (caught) {
+				throw isListGone(caught) ? new ListGoneError() : caught;
+			}
+		},
+	};
 }
 
 /** Bounds retries when other devices keep saving in between; each retry merges their change in. */
@@ -77,12 +158,12 @@ export class SyncConflictError extends Error {
  * the list both last agreed on), and save the result if it differs from the server's. Returns
  * the new agreed list, which the caller stores as the next base and merges into the screen.
  */
-export async function syncList(backend: CloudBackend, userId: string, mine: readonly Todo[], base: readonly Todo[]): Promise<RemoteList> {
+export async function syncList(target: SyncTarget, mine: readonly Todo[], base: readonly Todo[]): Promise<RemoteList> {
 	for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-		const remote = await backend.load(userId);
+		const remote = await target.load();
 		const merged = mergeTodos(base, mine, remote.todos);
 		if (sameTodos(merged, remote.todos)) return { revision: remote.revision, todos: merged };
-		const revision = await backend.save(remote.revision, merged);
+		const revision = await target.save(remote.revision, merged);
 		if (revision !== null) return { revision, todos: merged };
 		// Another device saved first: fetch its list and merge again.
 	}
@@ -91,14 +172,26 @@ export async function syncList(backend: CloudBackend, userId: string, mine: read
 
 const BASE_PREFIX = 'todo-list.sync.';
 
-/** The list this device and the server last agreed on, per user. */
-export function loadBase(userId: string): Todo[] {
+function readBase(key: string): Todo[] {
 	try {
-		const parsed: unknown = JSON.parse(localStorage.getItem(BASE_PREFIX + userId) ?? '[]');
+		const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
 		return Array.isArray(parsed) ? toTodos(parsed) : [];
 	} catch {
 		return [];
 	}
+}
+
+function writeBase(key: string, todos: readonly Todo[]): void {
+	try {
+		localStorage.setItem(key, JSON.stringify(todos.map(toSaved)));
+	} catch {
+		// As saveBase.
+	}
+}
+
+/** The list this device and the server last agreed on, per user. */
+export function loadBase(userId: string): Todo[] {
+	return readBase(BASE_PREFIX + userId);
 }
 
 export function saveBase(userId: string, todos: readonly Todo[]): void {
@@ -165,7 +258,9 @@ export async function syncDevice(backend: CloudBackend, userId: string, fallback
 	const otherAccount = owner !== null && owner !== userId;
 	const read = () => (otherAccount ? [] : readSavedTodos() ?? [...fallback]);
 	const mine = read();
-	const synced = await syncList(backend, userId, mine, otherAccount ? [] : loadBase(userId));
+	// Shared lists cached for the other account are not this one's either.
+	if (otherAccount) forgetSharedLists();
+	const synced = await syncList(ownTarget(backend, userId), mine, otherAccount ? [] : loadBase(userId));
 	// Changes saved here (by any tab) while the request was out are merged in, not overwritten.
 	const now = read();
 	const list = sameTodos(now, mine) ? synced.todos : mergeTodos(mine, now, synced.todos);
@@ -176,17 +271,173 @@ export async function syncDevice(backend: CloudBackend, userId: string, fallback
 	return { list, agreed: synced.todos, before: now, replacedOtherAccount: otherAccount };
 }
 
-/** After signing out: the device no longer holds anyone's list. */
+/**
+ * Syncs a shared list's copy on this device, as syncDevice does the user's own list. Throws
+ * ListGoneError if the user is no longer in it. Returns null if `userId` is no longer signed in.
+ */
+export async function syncSharedDevice(backend: CloudBackend, userId: string, listId: string, fallback: readonly Todo[]): Promise<DeviceSync | null> {
+	if ((await backend.getUser())?.id !== userId) return null;
+	const key = sharedKey(listId);
+	const read = () => readSavedTodos(key) ?? [...fallback];
+	const mine = read();
+	const synced = await syncList(sharedTarget(backend, listId), mine, readBase(sharedBaseKey(listId)));
+	const now = read();
+	const list = sameTodos(now, mine) ? synced.todos : mergeTodos(mine, now, synced.todos);
+	saveTodos(list, key);
+	writeBase(sharedBaseKey(listId), synced.todos);
+	return { list, agreed: synced.todos, before: now, replacedOtherAccount: false };
+}
+
+/** Whether a list on this device has changes the server has not got yet. */
+function hasChanges(key: string, baseKey: string): boolean {
+	const saved = readSavedTodos(key);
+	return saved !== null && !sameTodos(saved, readBase(baseKey));
+}
+
+/**
+ * Sends changes still waiting in the lists not on screen: made just before switching lists, or
+ * offline. Call it holding the sync lock. `current` is the list on screen (null: the user's own),
+ * which the caller syncs itself. Lists the user is no longer in are forgotten. With `strict`,
+ * any other failure is thrown (signing out must not lose changes); otherwise it waits for next time.
+ */
+export async function syncOtherLists(backend: CloudBackend, userId: string, current: string | null, strict = false): Promise<void> {
+	const tasks: (() => Promise<unknown>)[] = [];
+	if (current !== null && loadOwner() === userId && hasChanges(STORAGE_KEY, BASE_PREFIX + userId)) {
+		tasks.push(() => syncDevice(backend, userId, []));
+	}
+	for (const list of loadSharedLists(userId)) {
+		if (list.id === current || !hasChanges(sharedKey(list.id), sharedBaseKey(list.id))) continue;
+		tasks.push(async () => {
+			try {
+				await syncSharedDevice(backend, userId, list.id, []);
+			} catch (caught) {
+				if (isListGone(caught)) forgetSharedList(list.id);
+				else throw caught;
+			}
+		});
+	}
+	for (const task of tasks) {
+		try {
+			await task();
+		} catch (caught) {
+			if (strict) throw caught;
+		}
+	}
+}
+
+/** Where a shared list's todos are kept on this device. */
+export function sharedKey(listId: string): string {
+	return `todo-list.shared.${listId}`;
+}
+
+function sharedBaseKey(listId: string): string {
+	return `todo-list.shared-base.${listId}`;
+}
+
+const LISTS_KEY = 'todo-list.lists';
+
+/** The shared lists the user was in when last checked, so they show offline too. */
+export function loadSharedLists(userId: string): SharedListInfo[] {
+	try {
+		const parsed = JSON.parse(localStorage.getItem(LISTS_KEY) ?? 'null') as { userId?: unknown; lists?: unknown } | null;
+		if (parsed?.userId !== userId || !Array.isArray(parsed.lists)) return [];
+		return parsed.lists.filter(isListInfo);
+	} catch {
+		return [];
+	}
+}
+
+function isListInfo(value: unknown): value is SharedListInfo {
+	if (typeof value !== 'object' || value === null) return false;
+	const list = value as Record<string, unknown>;
+	return typeof list.id === 'string' && typeof list.name === 'string' && typeof list.ownerId === 'string' && Array.isArray(list.members);
+}
+
+/** The shared lists this device remembers, whoever they belong to (the caller checks who is signed in). */
+export function readSavedListIds(): string[] {
+	try {
+		const parsed = JSON.parse(localStorage.getItem(LISTS_KEY) ?? 'null') as { lists?: unknown } | null;
+		return Array.isArray(parsed?.lists) ? parsed.lists.filter(isListInfo).map((list) => list.id) : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Remembers the user's shared lists, and forgets the copies of lists they are no longer in. */
+export function saveSharedLists(userId: string, lists: readonly SharedListInfo[]): void {
+	const kept = new Set(lists.map((list) => list.id));
+	for (const old of loadSharedLists(userId)) {
+		if (!kept.has(old.id)) forgetSharedList(old.id);
+	}
+	try {
+		localStorage.setItem(LISTS_KEY, JSON.stringify({ userId, lists }));
+	} catch {
+		// Storage unavailable: the lists are fetched again next time.
+	}
+}
+
+/** Forgets this device's copy of a shared list. */
+export function forgetSharedList(listId: string): void {
+	try {
+		localStorage.removeItem(sharedKey(listId));
+		localStorage.removeItem(sharedBaseKey(listId));
+		const parsed = JSON.parse(localStorage.getItem(LISTS_KEY) ?? 'null') as { userId?: unknown; lists?: unknown } | null;
+		if (parsed && Array.isArray(parsed.lists)) {
+			const lists = parsed.lists.filter((list) => isListInfo(list) && list.id !== listId);
+			localStorage.setItem(LISTS_KEY, JSON.stringify({ ...parsed, lists }));
+		}
+	} catch {
+		// Nothing to forget.
+	}
+}
+
+/** Forgets every shared list on this device: they belong to an account no longer signed in here. */
+export function forgetSharedLists(): void {
+	try {
+		const keys: string[] = [];
+		for (let index = 0; index < localStorage.length; index++) {
+			const key = localStorage.key(index);
+			if (key?.startsWith('todo-list.shared.') || key?.startsWith('todo-list.shared-base.')) keys.push(key);
+		}
+		for (const key of [...keys, LISTS_KEY, CURRENT_LIST_KEY]) localStorage.removeItem(key);
+	} catch {
+		// Nothing to forget.
+	}
+}
+
+const CURRENT_LIST_KEY = 'todo-list.list';
+
+/** The list last open on this device: a shared list's id, or null for the user's own. */
+export function loadCurrentList(): string | null {
+	try {
+		return localStorage.getItem(CURRENT_LIST_KEY);
+	} catch {
+		return null;
+	}
+}
+
+export function saveCurrentList(listId: string | null): void {
+	try {
+		if (listId === null) localStorage.removeItem(CURRENT_LIST_KEY);
+		else localStorage.setItem(CURRENT_LIST_KEY, listId);
+	} catch {
+		// It opens on the user's own list next time.
+	}
+}
+
 /** After the account is deleted: keep this device's list, as a list of its own, belonging to no account. */
 export function detachDevice(userId: string): void {
 	clearBase(userId);
 	saveOwner(null);
+	forgetSharedLists();
 }
 
+/** After signing out: the device no longer holds anyone's list. */
 export function forgetDevice(userId: string): void {
 	saveTodos([]);
 	clearBase(userId);
 	saveOwner(null);
+	forgetSharedLists();
 }
 
 /** How long a request to Supabase may take before it counts as failed (and frees the sync lock). */
@@ -253,6 +504,13 @@ export function cloudConfig(): CloudConfig | null {
 		return null;
 	}
 	return { url, key, redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href };
+}
+
+/** The address that joins a shared list: the app's own, with the invite (read by src/launch.ts). */
+export function inviteLink(appUrl: string, token: string): string {
+	const url = new URL(appUrl);
+	url.searchParams.set('join', token);
+	return url.href;
 }
 
 function fail(error: { message: string } | null): void {
@@ -372,6 +630,94 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 			fail(error);
 			const todos = data?.todos;
 			return Array.isArray(todos) ? toTodos(todos) : [];
+		},
+		async listSharedLists() {
+			const { data, error } = await (await client)
+				.from('shared_lists')
+				.select('id, name, owner_id, created_at, shared_list_members(user_id, email, joined_at)')
+				.order('created_at')
+				.overrideTypes<{ id: string; name: string; owner_id: string; shared_list_members: { user_id: string; email: string | null; joined_at: string }[] }[], { merge: false }>();
+			fail(error);
+			return (data ?? []).map((row) => ({
+				id: row.id,
+				name: row.name,
+				ownerId: row.owner_id,
+				members: [...row.shared_list_members]
+					.sort((a, b) => a.joined_at.localeCompare(b.joined_at))
+					.map((member) => ({ userId: member.user_id, email: member.email })),
+			}));
+		},
+		async createSharedList(name, todos) {
+			const response = await (await client).rpc('create_shared_list', { list_name: name, list_todos: todos.map(toSaved) });
+			fail(response.error);
+			const id: unknown = response.data;
+			if (typeof id !== 'string') throw new Error('The list could not be made. Try again.');
+			return id;
+		},
+		async loadShared(listId) {
+			const { data, error } = await (await client)
+				.from('shared_lists')
+				.select('todos, revision')
+				.eq('id', listId)
+				.maybeSingle<{ todos: unknown; revision: number }>();
+			fail(error);
+			if (!data) return null;
+			return { revision: data.revision, todos: Array.isArray(data.todos) ? toTodos(data.todos) : [] };
+		},
+		async saveShared(listId, expectedRevision, todos) {
+			const response = await (await client).rpc('save_shared_list', {
+				list: listId,
+				expected_revision: expectedRevision,
+				new_todos: todos.map(toSaved),
+			});
+			fail(response.error);
+			const revision: unknown = response.data;
+			return typeof revision === 'number' ? revision : null;
+		},
+		subscribeShared(listId, onChange) {
+			let unsubscribe: (() => void) | null = null;
+			let stopped = false;
+			void client.then((supabase) => {
+				if (stopped) return;
+				const channel = supabase
+					.channel(`shared-list:${listId}:${crypto.randomUUID()}`)
+					.on('postgres_changes', { event: '*', schema: 'public', table: 'shared_lists', filter: `id=eq.${listId}` }, () => { onChange(); })
+					.subscribe();
+				unsubscribe = () => { void supabase.removeChannel(channel); };
+			});
+			return () => {
+				stopped = true;
+				unsubscribe?.();
+			};
+		},
+		async renameSharedList(listId, name) {
+			const { error } = await (await client).rpc('rename_shared_list', { list: listId, list_name: name });
+			fail(error);
+		},
+		async sharedInvite(listId, action) {
+			const response = await (await client).rpc('shared_list_invite', { list: listId, invite_action: action });
+			fail(response.error);
+			const token: unknown = response.data;
+			return typeof token === 'string' && token ? inviteLink(redirectTo, token) : null;
+		},
+		async joinSharedList(invite) {
+			const response = await (await client).rpc('join_shared_list', { invite });
+			fail(response.error);
+			const id: unknown = response.data;
+			if (typeof id !== 'string') throw new Error('This invite link no longer works. Ask for a new one.');
+			return id;
+		},
+		async leaveSharedList(listId) {
+			const { error } = await (await client).rpc('leave_shared_list', { list: listId });
+			fail(error);
+		},
+		async removeListMember(listId, userId) {
+			const { error } = await (await client).rpc('remove_shared_list_member', { list: listId, member: userId });
+			fail(error);
+		},
+		async deleteSharedList(listId) {
+			const { error } = await (await client).rpc('delete_shared_list', { list: listId });
+			fail(error);
 		},
 		async load(userId) {
 			const { data, error } = await (await client)

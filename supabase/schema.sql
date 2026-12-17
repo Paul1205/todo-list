@@ -150,12 +150,71 @@ create trigger keep_version
 	before update on public.todo_lists
 	for each row execute function public.keep_todo_list_version();
 
--- Deletes the signed-in user's account, and with it their saved list (the row goes with its user).
--- Runs with its owner's rights, as users cannot delete from auth.users themselves; it only ever
--- deletes auth.uid(), the user making the request.
-create or replace function public.delete_my_account()
-returns void
+-- Shared lists (optional): lists that several accounts edit together, besides each user's own
+-- list above. Each has an owner (who can remove people and delete it) and members, who all read
+-- and save it. Anyone already in a list can invite others with its link (invite_token), which
+-- can be replaced by a new one or turned off. Users read the lists they are in and who else is in
+-- them; every write goes through the functions below.
+create table if not exists public.shared_lists (
+	id uuid primary key default gen_random_uuid(),
+	name text not null,
+	owner_id uuid not null references auth.users (id) on delete cascade,
+	todos jsonb not null default '[]'::jsonb,
+	revision bigint not null default 1,
+	invite_token uuid unique,
+	created_at timestamptz not null default now(),
+	updated_at timestamptz not null default now(),
+	constraint shared_lists_name check (length(btrim(name)) between 1 and 80),
+	constraint shared_lists_todos_is_array check (jsonb_typeof(todos) = 'array'),
+	constraint shared_lists_todos_size check (pg_column_size(todos) <= 5242880),
+	constraint shared_lists_revision_positive check (revision > 0)
+);
+
+create table if not exists public.shared_list_members (
+	list_id uuid not null references public.shared_lists (id) on delete cascade,
+	user_id uuid not null references auth.users (id) on delete cascade,
+	-- Shown to the others in the list, so they know who is in it.
+	email text,
+	joined_at timestamptz not null default now(),
+	primary key (list_id, user_id)
+);
+create index if not exists shared_list_members_user_id on public.shared_list_members (user_id);
+
+-- Whether the signed-in user is in a list. The policies use it rather than reading
+-- shared_list_members themselves, which would make that table's policy call itself.
+create or replace function public.in_shared_list(list uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+	select exists (select from public.shared_list_members where list_id = list and user_id = auth.uid());
+$$;
+revoke all on function public.in_shared_list(uuid) from public, anon;
+grant execute on function public.in_shared_list(uuid) to authenticated;
+
+alter table public.shared_lists enable row level security;
+drop policy if exists "Members can read their shared lists" on public.shared_lists;
+create policy "Members can read their shared lists" on public.shared_lists
+	for select to authenticated
+	using (public.in_shared_list(id));
+revoke all on table public.shared_lists from anon, authenticated;
+grant select on table public.shared_lists to authenticated;
+
+alter table public.shared_list_members enable row level security;
+drop policy if exists "Members can see who else is in their lists" on public.shared_list_members;
+create policy "Members can see who else is in their lists" on public.shared_list_members
+	for select to authenticated
+	using (public.in_shared_list(list_id));
+revoke all on table public.shared_list_members from anon, authenticated;
+grant select on table public.shared_list_members to authenticated;
+
+-- Refuses a signed-out request, or one from an account deleted elsewhere.
+create or replace function public.require_user()
+returns uuid
 language plpgsql
+stable
 security definer
 set search_path = ''
 as $$
@@ -163,6 +222,248 @@ begin
 	if auth.uid() is null then
 		raise exception 'not signed in' using errcode = '42501';
 	end if;
+	if not exists (select from auth.users where id = auth.uid()) then
+		raise exception 'This account was deleted. Sign out on this device.' using errcode = '42501';
+	end if;
+	return auth.uid();
+end;
+$$;
+revoke all on function public.require_user() from public, anon, authenticated;
+
+-- Refuses a request about a list the signed-in user is not in (or that no longer exists).
+create or replace function public.require_member(list uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+	if not exists (select from public.shared_list_members where list_id = list and user_id = public.require_user()) then
+		raise exception 'You are no longer in this shared list.' using errcode = '42501';
+	end if;
+end;
+$$;
+revoke all on function public.require_member(uuid) from public, anon, authenticated;
+
+-- Makes a shared list owned by the signed-in user, with them in it, and returns its id.
+create or replace function public.create_shared_list(list_name text, list_todos jsonb default '[]'::jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	me uuid := public.require_user();
+	created uuid;
+begin
+	if (select count(*) from public.shared_list_members where user_id = me) >= 50 then
+		raise exception 'You can be in at most 50 shared lists.' using errcode = '54000';
+	end if;
+	insert into public.shared_lists (name, owner_id, todos) values (btrim(list_name), me, list_todos)
+	returning id into created;
+	insert into public.shared_list_members (list_id, user_id, email)
+	values (created, me, (select email from auth.users where id = me));
+	return created;
+end;
+$$;
+revoke all on function public.create_shared_list(text, jsonb) from public, anon;
+grant execute on function public.create_shared_list(text, jsonb) to authenticated;
+
+-- As save_todo_list, for a shared list the signed-in user is in: saves if the list is still at
+-- expected_revision, and returns the new revision, or null if someone saved first.
+create or replace function public.save_shared_list(list uuid, expected_revision bigint, new_todos jsonb)
+returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	saved bigint;
+begin
+	perform public.require_member(list);
+	update public.shared_lists
+	set todos = new_todos, revision = revision + 1, updated_at = now()
+	where id = list and revision = expected_revision
+	returning revision into saved;
+	return saved;
+end;
+$$;
+revoke all on function public.save_shared_list(uuid, bigint, jsonb) from public, anon;
+grant execute on function public.save_shared_list(uuid, bigint, jsonb) to authenticated;
+
+create or replace function public.rename_shared_list(list uuid, list_name text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	perform public.require_member(list);
+	update public.shared_lists set name = btrim(list_name), updated_at = now() where id = list;
+end;
+$$;
+revoke all on function public.rename_shared_list(uuid, text) from public, anon;
+grant execute on function public.rename_shared_list(uuid, text) to authenticated;
+
+-- invite_action: 'get' returns the list's invite token, or null if it has none; 'new' makes one
+-- (the old link stops working) and returns it; 'off' turns invites off and returns null.
+create or replace function public.shared_list_invite(list uuid, invite_action text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	invite uuid;
+begin
+	perform public.require_member(list);
+	if invite_action = 'get' then
+		select invite_token into invite from public.shared_lists where id = list;
+	elsif invite_action = 'new' then
+		update public.shared_lists set invite_token = gen_random_uuid() where id = list
+		returning invite_token into invite;
+	elsif invite_action = 'off' then
+		update public.shared_lists set invite_token = null where id = list;
+	else
+		raise exception 'unknown action' using errcode = '22023';
+	end if;
+	return invite;
+end;
+$$;
+revoke all on function public.shared_list_invite(uuid, text) from public, anon;
+grant execute on function public.shared_list_invite(uuid, text) to authenticated;
+
+-- Joins the list an invite link is for, and returns its id. Joining a list you are in already
+-- is fine.
+create or replace function public.join_shared_list(invite uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	me uuid := public.require_user();
+	found uuid;
+begin
+	select id into found from public.shared_lists where invite_token = invite;
+	if found is null then
+		raise exception 'This invite link no longer works. Ask for a new one.' using errcode = 'P0002';
+	end if;
+	if exists (select from public.shared_list_members where list_id = found and user_id = me) then
+		return found;
+	end if;
+	if (select count(*) from public.shared_list_members where user_id = me) >= 50 then
+		raise exception 'You can be in at most 50 shared lists.' using errcode = '54000';
+	end if;
+	if (select count(*) from public.shared_list_members where list_id = found) >= 20 then
+		raise exception 'This shared list is full: at most 20 people.' using errcode = '54000';
+	end if;
+	insert into public.shared_list_members (list_id, user_id, email)
+	values (found, me, (select email from auth.users where id = me));
+	return found;
+end;
+$$;
+revoke all on function public.join_shared_list(uuid) from public, anon;
+grant execute on function public.join_shared_list(uuid) to authenticated;
+
+-- Takes a user out of a list. If they owned it, the person who joined next owns it now; a list
+-- nobody is left in is deleted. Not callable by users: see leave_shared_list and delete_my_account.
+create or replace function public.drop_shared_list_member(list uuid, member uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	heir uuid;
+begin
+	delete from public.shared_list_members where list_id = list and user_id = member;
+	if exists (select from public.shared_lists where id = list and owner_id = member) then
+		select user_id into heir from public.shared_list_members
+		where list_id = list order by joined_at, user_id limit 1;
+		if heir is null then
+			delete from public.shared_lists where id = list;
+		else
+			update public.shared_lists set owner_id = heir where id = list;
+		end if;
+	end if;
+end;
+$$;
+revoke all on function public.drop_shared_list_member(uuid, uuid) from public, anon, authenticated;
+
+create or replace function public.leave_shared_list(list uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	perform public.require_member(list);
+	perform public.drop_shared_list_member(list, auth.uid());
+end;
+$$;
+revoke all on function public.leave_shared_list(uuid) from public, anon;
+grant execute on function public.leave_shared_list(uuid) to authenticated;
+
+-- The owner takes someone else out of their list.
+create or replace function public.remove_shared_list_member(list uuid, member uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	perform public.require_member(list);
+	if not exists (select from public.shared_lists where id = list and owner_id = auth.uid()) then
+		raise exception 'Only the list''s owner can remove people.' using errcode = '42501';
+	end if;
+	if member = auth.uid() then
+		raise exception 'Leave the list instead.' using errcode = '22023';
+	end if;
+	delete from public.shared_list_members where list_id = list and user_id = member;
+end;
+$$;
+revoke all on function public.remove_shared_list_member(uuid, uuid) from public, anon;
+grant execute on function public.remove_shared_list_member(uuid, uuid) to authenticated;
+
+-- The owner deletes the list for everyone.
+create or replace function public.delete_shared_list(list uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+	perform public.require_member(list);
+	delete from public.shared_lists where id = list and owner_id = auth.uid();
+	if not found then
+		raise exception 'Only the list''s owner can delete it.' using errcode = '42501';
+	end if;
+end;
+$$;
+revoke all on function public.delete_shared_list(uuid) from public, anon;
+grant execute on function public.delete_shared_list(uuid) to authenticated;
+
+-- Deletes the signed-in user's account, and with it their saved list (the row goes with its user).
+-- They leave their shared lists first, so a list they owned passes to the next person in it
+-- rather than disappearing for everyone. Runs with its owner's rights, as users cannot delete
+-- from auth.users themselves; it only ever deletes auth.uid(), the user making the request.
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	list uuid;
+begin
+	if auth.uid() is null then
+		raise exception 'not signed in' using errcode = '42501';
+	end if;
+	for list in select list_id from public.shared_list_members where user_id = auth.uid() loop
+		perform public.drop_shared_list_member(list, auth.uid());
+	end loop;
 	delete from auth.users where id = auth.uid();
 end;
 $$;
@@ -314,6 +615,15 @@ grant execute on function public.calendar_feed(text) to authenticated;
 do $$
 begin
 	alter publication supabase_realtime add table public.todo_lists;
+exception
+	when duplicate_object then null; -- already added
+end;
+$$;
+
+-- The same for shared lists: everyone in a list hears about its changes.
+do $$
+begin
+	alter publication supabase_realtime add table public.shared_lists;
 exception
 	when duplicate_object then null; -- already added
 end;

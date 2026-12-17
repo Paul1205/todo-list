@@ -39,7 +39,9 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
 - Installed, the app icon shows how many todos are due today or overdue (where the system supports badges).
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.
-- Works offline and installs as an app; a new version waits until you choose to reload.
+- Works offline and installs as an app: menu → Install app shows the browser's install prompt
+  where it has one (Chrome, Edge, Android), or the steps (iPhone and iPad: Safari → Share → Add to
+  Home Screen). A new version waits until you choose to reload.
 - Installed, long-press its icon for New task, Today and Upcoming. On Android, "Share → To-do"
   from another app puts what you shared (a link, a title) in the new-todo box, ready to add.
 - Backup & reminders (the menu at the top right): export the list as JSON and import it back, and
@@ -50,6 +52,11 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   Works offline; changes made on two devices at once are merged, not overwritten. Earlier
   versions (menu → Earlier versions) restore the whole list as it was: the server keeps one every
   10 minutes of changes and before any save that drops 3 or more todos, the last 30, up to 60 days.
+- Shared lists (with sync): signed in, the list's name at the top switches between your own list
+  and shared lists, and makes new ones. Everyone in a shared list sees it and can change it;
+  changes merge as between your own devices. Invite people with a link from the menu (they open
+  it and sign in); the owner can remove people or delete the list, anyone can leave. Reminders,
+  the calendar feed and earlier versions cover your own list only.
 
 Without sync, your todos live only in this browser. The app asks the browser not to clear them,
 but export a backup now and then.
@@ -131,6 +138,12 @@ Good to know:
   can only read their own; restoring saves the old list as a normal change, so it syncs and can be
   undone). Projects set up before this feature need `supabase/schema.sql` run again; until then the
   menu shows no versions.
+- **Shared lists** live in `shared_lists` and `shared_list_members`. People in a list can read it
+  and see each other's email addresses; every change goes through functions that check they are
+  in it (and, to remove people or delete it, that they own it). Invite links are random tokens
+  that can be replaced or turned off. A deleted account's shared lists pass to the next person in
+  them. Projects set up before this feature need `supabase/schema.sql` run again; until then
+  making a shared list fails with an error and nothing else changes.
 - Tabs take turns to sync (Web Locks), and each sync writes the device's list and its record of
   what the server has together, so a tab or a crash cannot leave them out of step.
 - `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.

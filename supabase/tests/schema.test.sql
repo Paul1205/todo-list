@@ -145,6 +145,105 @@ select pg_temp.expect((select min(kept_at) > now() - interval '60 days' from pub
 delete from auth.users where id = :'C';
 select pg_temp.expect((select count(*) from public.todo_list_versions where user_id = :'C') = 0, 'versions go with their user');
 
+-- Shared lists
+insert into auth.users values ('66666666-6666-6666-6666-666666666666', 'dana@example.com'), ('77777777-7777-7777-7777-777777777777', 'eli@example.com'), ('88888888-8888-8888-8888-888888888888', 'fay@example.com');
+\set D '66666666-6666-6666-6666-666666666666'
+\set E '77777777-7777-7777-7777-777777777777'
+\set F '88888888-8888-8888-8888-888888888888'
+set role authenticated; select set_config('request.jwt.claim.sub', :'D', false);
+select public.create_shared_list('  Groceries ', '[{"id":"1","text":"milk","status":"Active"}]') as list \gset
+select set_config('vars.list', :'list', false);
+select pg_temp.expect((select name = 'Groceries' and owner_id = :'D' and revision = 1 from public.shared_lists where id = :'list'), 'D creates a shared list, named without spaces around');
+select pg_temp.expect((select email from public.shared_list_members where list_id = :'list') = 'dana@example.com', 'D is in it, with their email');
+select pg_temp.expect(public.save_shared_list(:'list', 1, '[{"id":"1","text":"oat milk","status":"Active"}]') = 2, 'D saves it at revision 1 -> 2');
+select pg_temp.expect(public.save_shared_list(:'list', 1, '[]') is null, 'a stale revision is a conflict');
+do $$ begin perform public.save_shared_list(current_setting('vars.list')::uuid, 2, '{"not":"array"}'); raise exception 'no error'; exception when check_violation then raise notice 'ok: a shared list must be an array'; end $$;
+do $$ begin update public.shared_lists set revision = 1; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: members cannot write a shared list directly'; end $$;
+do $$ begin insert into public.shared_list_members (list_id, user_id) select id, '88888888-8888-8888-8888-888888888888' from public.shared_lists; raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: nobody adds members directly'; end $$;
+do $$ begin perform public.create_shared_list('   '); raise exception 'no error'; exception when check_violation then raise notice 'ok: a shared list needs a name'; end $$;
+select pg_temp.expect(public.shared_list_invite(:'list', 'get') is null, 'a new list has no invite link');
+select public.shared_list_invite(:'list', 'new') as invite \gset
+select pg_temp.expect(:'invite' is not null and public.shared_list_invite(:'list', 'get') = :'invite', 'D makes an invite link');
+
+-- Someone not in it
+select set_config('request.jwt.claim.sub', :'E', false);
+select pg_temp.expect((select count(*) from public.shared_lists) = 0, 'E cannot read a list they are not in');
+select pg_temp.expect((select count(*) from public.shared_list_members) = 0, 'or see who is in it');
+do $$ begin perform public.save_shared_list('00000000-0000-0000-0000-000000000000', 2, '[]'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: E cannot save a list they are not in'; end $$;
+select set_config('vars.invite', :'invite', false);
+do $$ begin perform public.save_shared_list(current_setting('vars.list')::uuid, 2, '[]'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: not even knowing its id'; end $$;
+do $$ begin perform public.shared_list_invite(current_setting('vars.list')::uuid, 'get'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: nor read its invite link'; end $$;
+do $$ begin perform public.join_shared_list(gen_random_uuid()); raise exception 'no error';
+  exception when no_data_found then raise notice 'ok: a wrong invite joins nothing'; end $$;
+select pg_temp.expect(public.join_shared_list(:'invite') = :'list', 'E joins with the link');
+select pg_temp.expect(public.join_shared_list(:'invite') = :'list', 'joining twice is fine');
+select pg_temp.expect((select count(*) from public.shared_list_members where list_id = :'list') = 2, 'both are in it');
+select pg_temp.expect((select todos->0->>'text' from public.shared_lists where id = :'list') = 'oat milk', 'E reads the list');
+select pg_temp.expect(public.save_shared_list(:'list', 2, '[{"id":"1","text":"oat milk","status":"Completed"}]') = 3, 'E saves it');
+select pg_temp.expect((select count(*) from public.todo_lists) = 0, 'E still cannot see D''s own list');
+select public.rename_shared_list(:'list', 'Shopping');
+select pg_temp.expect((select name from public.shared_lists where id = :'list') = 'Shopping', 'members can rename it');
+do $$ begin perform public.remove_shared_list_member(current_setting('vars.list')::uuid, '66666666-6666-6666-6666-666666666666'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: only the owner removes people'; end $$;
+do $$ begin perform public.delete_shared_list(current_setting('vars.list')::uuid); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: only the owner deletes the list'; end $$;
+select public.shared_list_invite(:'list', 'off');
+select set_config('request.jwt.claim.sub', :'F', false);
+do $$ begin perform public.join_shared_list(current_setting('vars.invite')::uuid); raise exception 'no error';
+  exception when no_data_found then raise notice 'ok: a link turned off no longer joins'; end $$;
+reset role;
+set role anon;
+do $$ begin perform count(*) from public.shared_lists; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot read shared lists'; end $$;
+do $$ begin perform public.join_shared_list(current_setting('vars.invite')::uuid); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot join'; end $$;
+reset role;
+
+-- The owner removes someone; they can no longer read or save it
+set role authenticated; select set_config('request.jwt.claim.sub', :'D', false);
+select public.remove_shared_list_member(:'list', :'E');
+select set_config('request.jwt.claim.sub', :'E', false);
+select pg_temp.expect((select count(*) from public.shared_lists) = 0, 'a removed member no longer reads the list');
+do $$ begin perform public.save_shared_list(current_setting('vars.list')::uuid, 3, '[]'); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: nor saves it'; end $$;
+
+-- Leaving passes the list on; the last one out deletes it
+select set_config('request.jwt.claim.sub', :'D', false);
+select public.shared_list_invite(:'list', 'new') as invite \gset
+select set_config('request.jwt.claim.sub', :'F', false);
+select public.join_shared_list(:'invite');
+select set_config('request.jwt.claim.sub', :'D', false);
+select public.leave_shared_list(:'list');
+select pg_temp.expect((select count(*) from public.shared_lists) = 0, 'D left and no longer reads it');
+reset role;
+select pg_temp.expect((select owner_id from public.shared_lists where id = :'list') = :'F', 'the next one in owns it now');
+set role authenticated; select set_config('request.jwt.claim.sub', :'F', false);
+select public.leave_shared_list(:'list');
+reset role;
+select pg_temp.expect((select count(*) from public.shared_lists where id = :'list') = 0, 'the last one out deletes it');
+select pg_temp.expect((select count(*) from pg_publication_tables where pubname='supabase_realtime' and tablename='shared_lists') = 1, 'shared lists are in the realtime publication');
+
+-- Deleting an account passes its shared lists on; the owner can delete a list for everyone
+set role authenticated; select set_config('request.jwt.claim.sub', :'D', false);
+select public.create_shared_list('Trip') as trip \gset
+select public.create_shared_list('Gone') as gone \gset
+select public.shared_list_invite(:'trip', 'new') as invite \gset
+select public.shared_list_invite(:'gone', 'new') as invite2 \gset
+select set_config('request.jwt.claim.sub', :'E', false);
+select public.join_shared_list(:'invite');
+select public.join_shared_list(:'invite2');
+select set_config('request.jwt.claim.sub', :'D', false);
+select public.delete_shared_list(:'gone');
+select set_config('request.jwt.claim.sub', :'E', false);
+select pg_temp.expect((select count(*) from public.shared_lists where id = :'gone') = 0, 'the owner deleted the list for everyone');
+select set_config('request.jwt.claim.sub', :'D', false);
+select public.delete_my_account();
+reset role;
+select pg_temp.expect((select owner_id from public.shared_lists where id = :'trip') = :'E', 'a deleted account''s list passes to the next one in it');
+select pg_temp.expect((select count(*) from public.shared_list_members where user_id = :'D') = 0, 'and the account is in no list');
+
 -- Deleting your own account
 set role anon;
 do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot delete an account'; end $$;
