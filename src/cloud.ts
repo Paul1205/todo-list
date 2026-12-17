@@ -46,9 +46,22 @@ export interface CloudBackend {
 	 * one, replacing any old one, and 'off' deletes it (null).
 	 */
 	calendarFeed(action: CalendarAction): Promise<string | null>;
+	/** The signed-in user's earlier versions of the list, newest first. */
+	listVersions(): Promise<ListVersion[]>;
+	/** The todos in one of them. */
+	loadVersion(id: number): Promise<Todo[]>;
 }
 
 export type CalendarAction = 'get' | 'new' | 'off';
+
+/** An earlier version of the list, kept by the server (supabase/schema.sql). */
+export interface ListVersion {
+	id: number;
+	/** When this version was saved, as an ISO timestamp. */
+	savedAt: string;
+	/** Todos in it, not counting those in Recently deleted. */
+	count: number;
+}
 
 /** Bounds retries when other devices keep saving in between; each retry merges their change in. */
 const MAX_ATTEMPTS = 5;
@@ -339,6 +352,26 @@ export function supabaseBackend({ url, key, redirectTo }: CloudConfig): CloudBac
 			const token: unknown = response.data;
 			// The calendar-feed function answers this link (supabase/functions/calendar-feed).
 			return typeof token === 'string' && token ? `${url}/functions/v1/calendar-feed?token=${token}` : null;
+		},
+		async listVersions() {
+			const { data, error } = await (await client)
+				.from('todo_list_versions')
+				.select('id, saved_at, todo_count')
+				.order('kept_at', { ascending: false })
+				.limit(30)
+				.overrideTypes<{ id: number; saved_at: string; todo_count: number }[], { merge: false }>();
+			fail(error);
+			return (data ?? []).map((row) => ({ id: row.id, savedAt: row.saved_at, count: row.todo_count }));
+		},
+		async loadVersion(id) {
+			const { data, error } = await (await client)
+				.from('todo_list_versions')
+				.select('todos')
+				.eq('id', id)
+				.single<{ todos: unknown }>();
+			fail(error);
+			const todos = data?.todos;
+			return Array.isArray(todos) ? toTodos(todos) : [];
 		},
 		async load(userId) {
 			const { data, error } = await (await client)

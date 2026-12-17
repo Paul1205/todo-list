@@ -40,6 +40,11 @@ describe('the calendar feed', () => {
 		expect(buildCalendar('not a list', NOW)).toContain('X-WR-CALNAME:To-do list');
 	});
 
+	it('leaves out todos in Recently deleted', () => {
+		const ics = buildCalendar([{ id: 'a', text: 'Kept', status: 'Active', due: '2026-12-20' }, { id: 'b', text: 'Gone', status: 'Active', due: '2026-12-20', deletedAt: '2026-12-16T07:00:00.000Z' }], NOW);
+		expect(events(ics).map((event) => event.find((line) => line.startsWith('SUMMARY:')))).toEqual(['SUMMARY:Kept']);
+	});
+
 	it('repeats where the calendar can say it the same way', () => {
 		const rule = { ...NO_REPEAT };
 		expect(recurrence({ ...rule, repeat: 'daily' }, '2026-12-16')).toBe('FREQ=DAILY');

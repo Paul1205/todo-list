@@ -108,6 +108,43 @@ set role anon;
 do $$ begin perform public.calendar_feed('get'); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon has no calendar link'; end $$;
 reset role;
 
+-- Earlier versions of a list
+insert into auth.users values ('55555555-5555-5555-5555-555555555555');
+\set C '55555555-5555-5555-5555-555555555555'
+set role authenticated; select set_config('request.jwt.claim.sub', :'C', false);
+select public.save_todo_list(0, '[{"id":"1","text":"one","status":"Active"},{"id":"2","text":"two","status":"Active"},{"id":"3","text":"three","status":"Active"},{"id":"4","text":"four","status":"Active"}]');
+select pg_temp.expect((select count(*) from public.todo_list_versions) = 0, 'a new list keeps no earlier version');
+select public.save_todo_list(1, '[{"id":"1","text":"one!","status":"Active"},{"id":"2","text":"two","status":"Active"},{"id":"3","text":"three","status":"Active"},{"id":"4","text":"four","status":"Active"}]');
+select pg_temp.expect((select count(*) from public.todo_list_versions) = 1, 'the first change keeps the list as it was');
+select pg_temp.expect((select todos->0->>'text' = 'one' and todo_count = 4 from public.todo_list_versions), 'the version is the list before the change');
+select public.save_todo_list(2, '[{"id":"1","text":"one!!","status":"Active"},{"id":"2","text":"two","status":"Active"},{"id":"3","text":"three","status":"Active"},{"id":"4","text":"four","status":"Active"}]');
+select pg_temp.expect((select count(*) from public.todo_list_versions) = 1, 'a small change soon after keeps no other version');
+select public.save_todo_list(3, '[{"id":"1","text":"one!!","status":"Active"},{"id":"2","text":"two","status":"Active","deletedAt":"2026-12-17T10:00:00.000Z"},{"id":"3","text":"three","status":"Active","deletedAt":"2026-12-17T10:00:00.000Z"},{"id":"4","text":"four","status":"Active","deletedAt":"2026-12-17T10:00:00.000Z"}]');
+select pg_temp.expect((select count(*) from public.todo_list_versions) = 2, 'deleting 3 todos keeps a version at once');
+select pg_temp.expect((select todo_count from public.todo_list_versions order by id desc limit 1) = 4, 'counting only todos not deleted');
+do $$ begin insert into public.todo_list_versions (user_id, todos, todo_count, saved_at) values ('55555555-5555-5555-5555-555555555555', '[]', 0, now()); raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: users cannot write versions'; end $$;
+do $$ begin delete from public.todo_list_versions; raise exception 'no error';
+  exception when insufficient_privilege then raise notice 'ok: users cannot delete versions'; end $$;
+select set_config('request.jwt.claim.sub', '44444444-4444-4444-4444-444444444444', false);
+select pg_temp.expect((select count(*) from public.todo_list_versions) = 0, 'another user cannot read C''s versions');
+reset role;
+set role anon;
+do $$ begin perform count(*) from public.todo_list_versions; raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot read versions'; end $$;
+reset role;
+-- At most 30, and none older than 60 days
+insert into public.todo_list_versions (user_id, todos, todo_count, saved_at, kept_at)
+select :'C', '[]', 0, now() - n * interval '1 hour', now() - n * interval '1 hour' from generate_series(1, 40) n;
+insert into public.todo_list_versions (user_id, todos, todo_count, saved_at, kept_at) values (:'C', '[]', 0, now() - interval '61 days', now() - interval '61 days');
+update public.todo_list_versions set kept_at = now() - interval '11 minutes' where kept_at > now() - interval '11 minutes';
+set role authenticated; select set_config('request.jwt.claim.sub', :'C', false);
+select public.save_todo_list(4, '[]');
+reset role;
+select pg_temp.expect((select count(*) from public.todo_list_versions where user_id = :'C') = 30, 'the newest 30 versions are kept');
+select pg_temp.expect((select min(kept_at) > now() - interval '60 days' from public.todo_list_versions where user_id = :'C'), 'versions older than 60 days go');
+delete from auth.users where id = :'C';
+select pg_temp.expect((select count(*) from public.todo_list_versions where user_id = :'C') = 0, 'versions go with their user');
+
 -- Deleting your own account
 set role anon;
 do $$ begin perform public.delete_my_account(); raise exception 'no error'; exception when insufficient_privilege then raise notice 'ok: anon cannot delete an account'; end $$;

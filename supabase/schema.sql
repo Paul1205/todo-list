@@ -74,6 +74,82 @@ $$;
 revoke all on function public.save_todo_list(bigint, jsonb) from public, anon;
 grant execute on function public.save_todo_list(bigint, jsonb) to authenticated;
 
+-- Earlier versions of each list, so a mistake that reached every device (a wrong import, a
+-- bulk delete noticed too late) can be undone from the app: Sync menu → Earlier versions. Each
+-- save keeps the list as it was just before, at most once every 10 minutes, and always when the
+-- save takes 3 or more todos out of the list. The newest 30 are kept, for up to 60 days. Users
+-- read their own; only the trigger below writes them.
+create table if not exists public.todo_list_versions (
+	id bigint generated always as identity primary key,
+	user_id uuid not null references auth.users (id) on delete cascade,
+	todos jsonb not null,
+	-- Todos in it, not counting those in Recently deleted: shown beside each version.
+	todo_count integer not null,
+	-- When this version of the list was saved.
+	saved_at timestamptz not null,
+	-- When it was replaced, and so kept here.
+	kept_at timestamptz not null default now()
+);
+create index if not exists todo_list_versions_user_id on public.todo_list_versions (user_id, kept_at desc);
+alter table public.todo_list_versions enable row level security;
+drop policy if exists "Users can read their own versions" on public.todo_list_versions;
+create policy "Users can read their own versions" on public.todo_list_versions
+	for select to authenticated
+	using ((select auth.uid()) = user_id);
+revoke all on table public.todo_list_versions from anon, authenticated;
+grant select on table public.todo_list_versions to authenticated;
+
+-- Todos in a saved list, leaving out those in Recently deleted.
+create or replace function public.live_todo_count(todos jsonb)
+returns integer
+language sql
+immutable
+set search_path = ''
+as $$
+	-- Not an array is refused by the table's check, which runs after the trigger: count it as 0.
+	select case when pg_catalog.jsonb_typeof(todos) = 'array' then (
+		select count(*)::integer from pg_catalog.jsonb_array_elements(todos) as todo
+		where pg_catalog.jsonb_typeof(todo) = 'object' and not (todo ? 'deletedAt')
+	) else 0 end;
+$$;
+
+create or replace function public.keep_todo_list_version()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+	last_kept timestamptz;
+	count_before integer;
+begin
+	if new.todos is not distinct from old.todos then
+		return new;
+	end if;
+	select max(kept_at) into last_kept from public.todo_list_versions where user_id = old.user_id;
+	count_before := public.live_todo_count(old.todos);
+	if last_kept is null
+		or last_kept < now() - interval '10 minutes'
+		or public.live_todo_count(new.todos) <= count_before - 3
+	then
+		insert into public.todo_list_versions (user_id, todos, todo_count, saved_at)
+		values (old.user_id, old.todos, count_before, old.updated_at);
+		delete from public.todo_list_versions
+		where user_id = old.user_id
+			and (kept_at < now() - interval '60 days'
+				or id not in (select id from public.todo_list_versions where user_id = old.user_id order by kept_at desc, id desc limit 30));
+	end if;
+	return new;
+end;
+$$;
+revoke all on function public.keep_todo_list_version() from public, anon, authenticated;
+revoke all on function public.live_todo_count(jsonb) from public, anon, authenticated;
+
+drop trigger if exists keep_version on public.todo_lists;
+create trigger keep_version
+	before update on public.todo_lists
+	for each row execute function public.keep_todo_list_version();
+
 -- Deletes the signed-in user's account, and with it their saved list (the row goes with its user).
 -- Runs with its owner's rights, as users cannot delete from auth.users themselves; it only ever
 -- deletes auth.uid(), the user making the request.

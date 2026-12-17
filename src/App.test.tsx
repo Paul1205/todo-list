@@ -246,7 +246,10 @@ describe('App', () => {
 		expect(screen.getByText('1 active')).toBeInTheDocument();
 		expect(screen.getByText('0 completed')).toBeInTheDocument();
 		expect(clear).toBeDisabled();
-		expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')).toHaveLength(1);
+		// The cleared todos wait in Recently deleted.
+		const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { text: string; deletedAt?: string }[];
+		expect(stored.filter((todo) => !todo.deletedAt).map((todo) => todo.text)).toEqual(['Keep']);
+		expect(stored.filter((todo) => todo.deletedAt).map((todo) => todo.text)).toEqual(['Done 1', 'Done 2']);
 	});
 
 	it('does not persist the filter across reloads', async () => {

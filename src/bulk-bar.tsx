@@ -11,12 +11,14 @@ interface BulkBarProps {
 	complete: () => void;
 	moveTo: (when: 'today' | 'tomorrow') => void;
 	addTag: (tag: string) => void;
+	/** Skips the selected repeating todos; left out when none of them repeat. */
+	skip?: () => void;
 	remove: () => void;
 	done: () => void;
 }
 
 /** What can be done to the selected todos. */
-export const BulkBar = memo(function BulkBar({ count, shown, selectAll, selectNone, complete, moveTo, addTag, remove, done }: BulkBarProps) {
+export const BulkBar = memo(function BulkBar({ count, shown, selectAll, selectNone, complete, moveTo, addTag, skip, remove, done }: BulkBarProps) {
 	const [tag, setTag] = useState('');
 	const tagId = useId();
 	const none = count === 0;
@@ -51,6 +53,12 @@ export const BulkBar = memo(function BulkBar({ count, shown, selectAll, selectNo
 				<button type="button" className="Button Button--ghost Button--small" onClick={() => { moveTo('tomorrow'); }} disabled={none}>
 					Tomorrow
 				</button>
+				{skip && (
+					<button type="button" className="Button Button--ghost Button--small" onClick={skip}>
+						<Icon name="skip" width={15} height={15} />
+						Skip
+					</button>
+				)}
 				<form className="BulkBar-tag" onSubmit={submitTag}>
 					<label htmlFor={tagId} className="sr-only">Tag to add</label>
 					<Icon name="tag" width={15} height={15} />

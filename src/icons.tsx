@@ -99,6 +99,25 @@ const PATHS = {
 		</>
 	),
 	cloud: <path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5Z" />,
+	hourglass: <path d="M7 3.5h10M7 20.5h10M8 3.5v3a4 4 0 0 0 4 4 4 4 0 0 1 4 4v3M16 3.5v3a4 4 0 0 1-4 4 4 4 0 0 0-4 4v3" />,
+	skip: (
+		<>
+			<path d="M5 6.5 12 12l-7 5.5Z" />
+			<path d="M12 6.5 19 12l-7 5.5ZM19.5 6v12" />
+		</>
+	),
+	restore: (
+		<>
+			<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" />
+			<path d="M4 4v4.5h4.5" />
+		</>
+	),
+	history: (
+		<>
+			<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" />
+			<path d="M4 4v4.5h4.5M12 8v4l2.8 1.8" />
+		</>
+	),
 } satisfies Record<string, ReactNode>;
 
 export type IconName = keyof typeof PATHS;

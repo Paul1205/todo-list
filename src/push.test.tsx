@@ -10,7 +10,7 @@ import { ACTIVE, EMPTY_FIELDS, STORAGE_KEY, toSaved, type Todo } from './todos';
 const KEY = 'BAbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 function seed(todos: Partial<Todo>[]) {
-	localStorage.setItem(STORAGE_KEY, JSON.stringify(todos.map((t, i) => toSaved({ id: String(i), text: String(i), status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, ...t }))));
+	localStorage.setItem(STORAGE_KEY, JSON.stringify(todos.map((t, i) => toSaved({ id: String(i), text: String(i), status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null, ...t }))));
 }
 
 function stubNotifications() {

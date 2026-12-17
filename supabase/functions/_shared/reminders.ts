@@ -41,8 +41,10 @@ export function readReminderTodos(saved: unknown): ReminderTodo[] {
 	const todos: ReminderTodo[] = [];
 	for (const value of saved as unknown[]) {
 		if (typeof value !== 'object' || value === null) continue;
-		const { id, text, status, due, time } = value as Record<string, unknown>;
+		const { id, text, status, due, time, deletedAt } = value as Record<string, unknown>;
 		if (typeof id !== 'string' || typeof text !== 'string' || typeof status !== 'string') continue;
+		// In Recently deleted: nothing to remind of.
+		if (deletedAt !== undefined && deletedAt !== null) continue;
 		const day = typeof due === 'string' && DATE.test(due) ? due : null;
 		todos.push({ id, text, status, due: day, time: day !== null && typeof time === 'string' && TIME.test(time) ? time : null });
 	}

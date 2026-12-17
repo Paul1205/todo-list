@@ -6,6 +6,11 @@ const LONDON = 'Europe/London';
 const NEW_YORK = 'America/New_York';
 
 describe('time zones', () => {
+	it('leaves out todos in Recently deleted', () => {
+		const saved = [{ id: 'a', text: 'a', status: 'Active' }, { id: 'b', text: 'b', status: 'Active', deletedAt: '2026-12-15T07:00:00.000Z' }];
+		expect(readReminderTodos(saved).map((item) => item.id)).toEqual(['a']);
+	});
+
 	it('reads the clock in a time zone', () => {
 		expect(clockIn(new Date('2026-12-15T23:30:00Z'), 'Asia/Tokyo')).toEqual({ date: '2026-12-16', time: '08:30' });
 		expect(clockIn(new Date('2026-12-15T00:05:00Z'), 'America/Los_Angeles')).toEqual({ date: '2026-12-14', time: '16:05' });

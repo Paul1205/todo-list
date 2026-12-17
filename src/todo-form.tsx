@@ -14,8 +14,8 @@ interface TodoFormProps {
 	initialText?: string;
 }
 
-const KIND_NAMES: Record<QuickKind, string> = { due: 'due date', time: 'time', priority: 'priority', repeat: 'repeat' };
-const KIND_ICONS: Record<QuickKind, IconName> = { due: 'calendar', time: 'clock', priority: 'flag', repeat: 'repeat' };
+const KIND_NAMES: Record<QuickKind, string> = { due: 'due date', time: 'time', priority: 'priority', repeat: 'repeat', start: 'start date' };
+const KIND_ICONS: Record<QuickKind, IconName> = { due: 'calendar', time: 'clock', priority: 'flag', repeat: 'repeat', start: 'calendar' };
 
 export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef, initialText = '' }: TodoFormProps) {
 	const [value, setValue] = useState(initialText);
@@ -35,6 +35,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef, initi
 	if (parsed.time) chips.push({ kind: 'time', label: `At ${formatTime(parsed.time)}${parsed.due ?? due ? '' : ' today'}` });
 	if (parsed.priority) chips.push({ kind: 'priority', label: `${PRIORITY_LABELS[parsed.priority]} priority` });
 	if (parsed.repeat) chips.push({ kind: 'repeat', label: describeRepeat(parsed.repeat) });
+	if (parsed.start) chips.push({ kind: 'start', label: `Starts ${describeDue(parsed.start, now).label}` });
 
 	const reset = () => {
 		setValue('');
@@ -57,6 +58,7 @@ export const TodoForm = memo(function TodoForm({ addTodo, today, inputRef, initi
 			// A time with no date is for today.
 			due: parsed.due ?? due ?? (parsed.time ? today : null),
 			time: parsed.time ?? time,
+			start: parsed.start ?? null,
 			...(parsed.repeat ?? repeat),
 		});
 		reset();

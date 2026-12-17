@@ -40,11 +40,12 @@ export function describeDue(iso: string, now = new Date()): { label: string; ton
 
 const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 
-/** A heading for a day: "Today", "Tomorrow", else "Friday, Dec 18". */
+/** A heading for a day: "Today", "Tomorrow", "Yesterday", else "Friday, Dec 18". */
 export function dayHeading(iso: string, now = new Date()): string {
 	const days = daysFrom(iso, now);
 	if (days === 0) return 'Today';
 	if (days === 1) return 'Tomorrow';
+	if (days === -1) return 'Yesterday';
 	return fullDay.format(fromISO(iso));
 }
 

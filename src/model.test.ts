@@ -21,7 +21,7 @@ const todo = (overrides: Partial<Todo> & { id: string }): Todo => ({
 	text: overrides.id,
 	status: 'Active',
 	isEditable: false,
-	...EMPTY_FIELDS,
+	...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null,
 	...overrides,
 });
 

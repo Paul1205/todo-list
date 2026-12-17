@@ -4,6 +4,11 @@ import { addInterval, dateFromISO, describeDue, formatTime } from './dates';
 import { TodoFieldsInputs } from './todo-fields';
 import { COMPLETED, MAX_NOTES_LENGTH, MAX_SUBTASKS, MAX_SUBTASK_LENGTH, PRIORITY_LABELS, describeRepeat, parseTagInput, type Priority, type RepeatRule, type Subtask, type Todo, type TodoFields } from './todos';
 
+/** A repeating todo's row says how often it was done in this many days. */
+const RECENT_DAYS = 30;
+
+const timesIn = (n: number) => `${n === 1 ? 'once' : n === 2 ? 'twice' : `${String(n)} times`} in the last ${String(RECENT_DAYS)} days`;
+
 export interface TodoItemHandlers {
 	remove: (id: string) => void;
 	handleStatus: (id: string) => void;
@@ -11,6 +16,8 @@ export interface TodoItemHandlers {
 	handleSave: (id: string, fields: TodoFields) => void;
 	/** Tick or untick one step of a todo's checklist. */
 	toggleSubtask: (id: string, subtaskId: string) => void;
+	/** Move a repeating todo to its next date without counting it as done. */
+	skip: (id: string) => void;
 	/** Give a todo a new due date (the overdue row's Today and Tomorrow buttons). */
 	reschedule: (id: string, due: string) => void;
 	/** Called when deleting the last todo leaves no other row to move focus to. */
@@ -54,6 +61,7 @@ export const TodoItem = memo(function TodoItem({
 	handleSave,
 	toggleSubtask,
 	reschedule,
+	skip,
 	focusNewTodo,
 	moveBy,
 	dragStart,
@@ -62,12 +70,13 @@ export const TodoItem = memo(function TodoItem({
 	offset,
 	isDragging,
 }: TodoItemProps) {
-	const { id, status, text, isEditable, priority, due, time, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks } = todo;
+	const { id, status, text, isEditable, priority, due, time, start, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks, history } = todo;
 	const rule: RepeatRule = { repeat, every, weekdaysOnly, afterDone };
 	const [draft, setDraft] = useState(text);
 	const [draftPriority, setDraftPriority] = useState<Priority>(priority);
 	const [draftDue, setDraftDue] = useState(due);
 	const [draftTime, setDraftTime] = useState(time);
+	const [draftStart, setDraftStart] = useState(start);
 	const [draftNotes, setDraftNotes] = useState(notes);
 	const [draftTags, setDraftTags] = useState(tags.join(' '));
 	const [draftRepeat, setDraftRepeat] = useState<RepeatRule>(rule);
@@ -98,6 +107,7 @@ export const TodoItem = memo(function TodoItem({
 		setDraftPriority(priority);
 		setDraftDue(due);
 		setDraftTime(time);
+		setDraftStart(start);
 		setDraftNotes(notes);
 		setDraftTags(tags.join(' '));
 		setDraftRepeat(rule);
@@ -116,6 +126,7 @@ export const TodoItem = memo(function TodoItem({
 			priority: draftPriority,
 			due: draftDue,
 			time: draftTime,
+			start: draftStart,
 			notes: draftNotes.trim(),
 			tags: parseTagInput(draftTags),
 			...draftRepeat,
@@ -266,6 +277,8 @@ export const TodoItem = memo(function TodoItem({
 							setTime={setDraftTime}
 							repeat={draftRepeat}
 							setRepeat={setDraftRepeat}
+							start={draftStart}
+							setStart={setDraftStart}
 						/>
 						<div className="TodoEditActions">
 							<button type="button" className="Button Button--ghost" onClick={cancel}>Cancel</button>
@@ -282,11 +295,18 @@ export const TodoItem = memo(function TodoItem({
 	const overdue = !completed && due !== null && due < today;
 	const dueDay = due ? describeDue(due, dateFromISO(today)) : null;
 	const dueInfo = dueDay && time ? { ...dueDay, label: `${dueDay.label}, ${formatTime(time)}` } : dueDay;
-	const hasMeta = priority !== 'none' || dueInfo !== null || repeat !== 'none' || tags.length > 0 || subtasks.length > 0;
+	// Starts later: until then it stays out of Today, Upcoming and Active.
+	const startsLabel = !completed && start !== null && start > today ? describeDue(start, dateFromISO(today)).label : null;
+	// How often a repeating todo was done in the last 30 days.
+	const monthAgo = dateFromISO(addInterval(today, 'daily', -(RECENT_DAYS - 1))).getTime();
+	const doneRecently = repeat === 'none' ? 0 : history.filter((at) => Date.parse(at) >= monthAgo).length;
+	const hasMeta = priority !== 'none' || dueInfo !== null || startsLabel !== null || repeat !== 'none' || tags.length > 0 || subtasks.length > 0;
 	const description = [
 		priority === 'none' ? null : `${PRIORITY_LABELS[priority]} priority`,
+		startsLabel === null ? null : `Starts ${startsLabel}`,
 		dueInfo === null ? null : `${dueInfo.tone === 'overdue' && !completed ? 'Overdue, due' : 'Due'} ${dueInfo.label}`,
 		repeat === 'none' ? null : `Repeats ${describeRepeat(rule).toLowerCase()}`,
+		doneRecently === 0 ? null : `Done ${timesIn(doneRecently)}`,
 		tags.length === 0 ? null : `Tagged ${tags.join(', ')}`,
 		subtasks.length === 0 ? null : `${String(stepsDone)} of ${String(subtasks.length)} steps done`,
 	]
@@ -380,6 +400,12 @@ export const TodoItem = memo(function TodoItem({
 										{PRIORITY_LABELS[priority]}
 									</span>
 								)}
+								{startsLabel !== null && (
+									<span className="Chip Chip--start">
+										<Icon name="hourglass" width={12} height={12} />
+										Starts {startsLabel}
+									</span>
+								)}
 								{dueInfo && (
 									<span className={`Chip Chip--due-${completed ? 'done' : dueInfo.tone}`}>
 										<Icon name="calendar" width={12} height={12} />
@@ -390,6 +416,12 @@ export const TodoItem = memo(function TodoItem({
 									<span className="Chip Chip--repeat">
 										<Icon name="repeat" width={12} height={12} />
 										{describeRepeat(rule)}
+									</span>
+								)}
+								{doneRecently > 0 && (
+									<span className="Chip Chip--history" title={`Done ${timesIn(doneRecently)}`}>
+										<Icon name="check" width={12} height={12} />
+										{doneRecently}× in {RECENT_DAYS} days
 									</span>
 								)}
 								{tags.map((tag) => (
@@ -446,10 +478,25 @@ export const TodoItem = memo(function TodoItem({
 			{!selecting && (
 			<div className="TodoActions">
 				{/* The names include the todo text so screen-reader users can tell rows apart. */}
+				{repeat !== 'none' && !completed && (
+					<button
+						type="button"
+						className="IconButton"
+						data-action="skip"
+						aria-label={`Skip "${text}" this time`}
+						aria-keyshortcuts="S"
+						title="Skip this time: on to the next date, not counted as done"
+						onClick={() => { skip(id); }}
+					>
+						<Icon name="skip" />
+					</button>
+				)}
 				<button
 					type="button"
 					ref={editButtonRef}
 					className="IconButton"
+					data-action="edit"
+					aria-keyshortcuts="E"
 					aria-label={`Edit "${text}"`}
 					title="Edit"
 					onClick={startEditing}
@@ -459,6 +506,8 @@ export const TodoItem = memo(function TodoItem({
 				<button
 					type="button"
 					className="IconButton IconButton--danger"
+					data-action="delete"
+					aria-keyshortcuts="Delete"
 					aria-label={`Delete "${text}"`}
 					title="Delete"
 					onClick={removeTodo}

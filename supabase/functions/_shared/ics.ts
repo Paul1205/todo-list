@@ -93,8 +93,10 @@ export function buildCalendar(saved: unknown, now: Date): string {
 	for (const value of Array.isArray(saved) ? (saved as unknown[]) : []) {
 		if (typeof value !== 'object' || value === null) continue;
 		const todo = value as Record<string, unknown>;
-		const { id, text, status, due, time, notes } = todo;
+		const { id, text, status, due, time, notes, deletedAt } = todo;
 		if (typeof id !== 'string' || typeof text !== 'string' || status !== 'Active') continue;
+		// In Recently deleted: not on the calendar.
+		if (deletedAt !== undefined && deletedAt !== null) continue;
 		if (typeof due !== 'string' || !DATE.test(due) || seen.has(id)) continue;
 		seen.add(id);
 		const clock = typeof time === 'string' ? TIME.exec(time) : null;

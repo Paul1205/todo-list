@@ -35,10 +35,22 @@ interface TodoFieldsProps {
 	setTime: (time: string | null) => void;
 	repeat: RepeatRule;
 	setRepeat: (repeat: RepeatRule) => void;
+	/** The start date picker, in the edit form only (quick add reads "start mon" instead). */
+	start?: string | null;
+	setStart?: (start: string | null) => void;
+}
+
+/** Opens the date or time picker on a click anywhere in the pill (its own icon is hidden). */
+function openPicker(event: { currentTarget: HTMLInputElement }) {
+	try {
+		event.currentTarget.showPicker();
+	} catch {
+		// Not supported, or not allowed here: typing the value still works.
+	}
 }
 
 /** The priority, due-date and repeat pickers shared by the new-todo form and the edit form. */
-export function TodoFieldsInputs({ priority, setPriority, due, setDue, time, setTime, repeat, setRepeat }: TodoFieldsProps) {
+export function TodoFieldsInputs({ priority, setPriority, due, setDue, time, setTime, repeat, setRepeat, start = null, setStart }: TodoFieldsProps) {
 	return (
 		<>
 			<label className={`Field Field--priority-${priority}`}>
@@ -107,6 +119,19 @@ export function TodoFieldsInputs({ priority, setPriority, due, setDue, time, set
 				</select>
 			</label>
 			{repeat.repeat !== 'none' && <RepeatDetails rule={repeat} setRule={setRepeat} />}
+			{setStart && (
+				<label className={`Field Field--date Field--start${start ? ' hasValue' : ''}`} title="Until then it stays out of Today, Upcoming and Active">
+					<Icon name="hourglass" width={15} height={15} />
+					{!start && <span className="Field-placeholder" aria-hidden="true">Start date</span>}
+					<input
+						aria-label="Start date"
+						type="date"
+						value={start ?? ''}
+						onChange={(event) => { setStart(event.target.value || null); }}
+						onClick={openPicker}
+					/>
+				</label>
+			)}
 		</>
 	);
 }

@@ -4,7 +4,7 @@
  * repeat rules, so the app's tests cover it too.
  */
 import { clockIn } from './reminders.ts';
-import { nextDue, readRepeat } from './repeat.ts';
+import { advance, readRepeat } from './repeat.ts';
 
 export const REMINDER_ACTIONS = ['done', 'snooze'] as const;
 
@@ -13,6 +13,11 @@ export type ReminderAction = (typeof REMINDER_ACTIONS)[number];
 export function isReminderAction(value: unknown): value is ReminderAction {
 	return REMINDER_ACTIONS.includes(value as ReminderAction);
 }
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** How many completions of a repeating todo are remembered, as in the app. */
+const MAX_HISTORY = 100;
 
 /** Snooze moves a reminder this far on. */
 export const SNOOZE_MINUTES = 60;
@@ -47,8 +52,9 @@ export function applyReminderAction(saved: unknown, target: ReminderTarget, acti
 	const todos = saved as unknown[];
 	const index = todos.findIndex((value) => typeof value === 'object' && value !== null && (value as Record<string, unknown>).id === target.todoId);
 	const todo = todos[index] as Record<string, unknown> | undefined;
-	// Act only on the todo the reminder was about: still to do, at the same date and time.
-	if (todo?.status !== 'Active' || todo.due !== target.due || (todo.time ?? null) !== target.time) {
+	// Act only on the todo the reminder was about: still to do, at the same date and time, and
+	// not deleted since.
+	if (todo?.status !== 'Active' || todo.due !== target.due || (todo.time ?? null) !== target.time || (todo.deletedAt ?? null) !== null) {
 		return { todos: null, outcome: 'stale' };
 	}
 
@@ -61,17 +67,21 @@ export function applyReminderAction(saved: unknown, target: ReminderTarget, acti
 		result = { outcome: 'snoozed', due: later.date, time: later.time };
 	} else {
 		const rule = readRepeat(todo);
+		const at = now.toISOString();
 		if (rule.repeat === 'none') {
-			changed = { ...todo, status: 'Completed' };
+			changed = { ...todo, status: 'Completed', completedAt: at };
 			result = { outcome: 'done' };
 		} else {
-			// As when it is checked off in the app: on to its next date, its checklist starting over.
-			const due = nextDue(target.due, rule, today);
+			// As when it is checked off in the app: on to its next date (its start date moving with
+			// it), its checklist starting over, and the time it was done remembered.
+			const start = typeof todo.start === 'string' && DATE.test(todo.start) ? todo.start : null;
+			const next = advance({ ...rule, due: target.due, start }, today);
 			const subtasks = Array.isArray(todo.subtasks)
 				? (todo.subtasks as unknown[]).map((step) => (typeof step === 'object' && step !== null ? { ...step, done: false } : step))
 				: todo.subtasks;
-			changed = { ...todo, due, ...(subtasks === undefined ? {} : { subtasks }) };
-			result = { outcome: 'next', due, time: target.time };
+			const history = [...(Array.isArray(todo.history) ? (todo.history as unknown[]).filter((value) => typeof value === 'string') : []), at].slice(-MAX_HISTORY);
+			changed = { ...todo, due: next.due, ...(next.start === null ? {} : { start: next.start }), history, ...(subtasks === undefined ? {} : { subtasks }) };
+			result = { outcome: 'next', due: next.due, time: target.time };
 		}
 	}
 	const next = [...todos];
