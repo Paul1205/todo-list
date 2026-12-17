@@ -41,6 +41,7 @@ import { usePersistentStorage } from './use-persistent-storage';
 import { forgetSharedList, sharedKey, type CloudBackend } from './cloud';
 import { ListSwitcher, OWN_LIST } from './list-switcher';
 import { SharingPanel } from './sharing-panel';
+import { InstallPanel } from './install-panel';
 import { loadPendingInvite, savePendingInvite, useSharedLists } from './use-shared-lists';
 import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
@@ -561,6 +562,7 @@ export const Board = memo(function Board({ cloud = null, listId = null, switchLi
 						storage={storage}
 						reminders={reminders}
 					/>
+					<InstallPanel announce={setAnnouncement} />
 				</AppMenu>
 			</Title>
 
