@@ -297,7 +297,7 @@ describe('reordering', () => {
 	});
 
 	it('reducer: move puts the todo where the target was', () => {
-		const list = ['a', 'b', 'c', 'd'].map((id): Todo => ({ id, text: id, status: 'Active', ...EMPTY_FIELDS, isEditable: false }));
+		const list = ['a', 'b', 'c', 'd'].map((id): Todo => ({ id, text: id, status: 'Active', ...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null, isEditable: false }));
 		const ids = (todos: Todo[]) => todos.map((todo) => todo.id).join('');
 		expect(ids(todosReducer(list, { type: 'move', id: 'a', targetId: 'c' }))).toBe('bcad');
 		expect(ids(todosReducer(list, { type: 'move', id: 'd', targetId: 'b' }))).toBe('adbc');

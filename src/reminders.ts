@@ -31,9 +31,9 @@ function permissionNow(): ReminderPermission {
 	return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
 }
 
-/** Active todos due today or earlier. */
+/** Active todos due today or earlier (not deleted). */
 export function dueTodos(todos: Todo[], today: string): Todo[] {
-	return todos.filter((todo) => todo.status === ACTIVE && todo.due !== null && todo.due <= today);
+	return todos.filter((todo) => todo.status === ACTIVE && todo.deletedAt === null && todo.due !== null && todo.due <= today);
 }
 
 export function reminderMessage(due: Todo[], today: string): { title: string; body: string } {
@@ -129,7 +129,7 @@ export function useReminders(todos: Todo[], today: string, { backend, userId }: 
 			const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 			const now = new Date();
 			const plan = planReminders({
-				todos,
+				todos: todos.filter((todo) => todo.deletedAt === null),
 				timeZone,
 				now,
 				sent: readList(SHOWN_KEY),

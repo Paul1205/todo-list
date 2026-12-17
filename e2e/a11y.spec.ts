@@ -84,6 +84,28 @@ for (const colorScheme of ['light', 'dark'] as const) {
 			await expectNoViolations(page);
 		});
 
+		test('Recently deleted, the Completed log and the full shortcut list have none', async ({ page }) => {
+			const now = new Date().toISOString();
+			await openWith(page, [
+				...sample.map((todo) => (todo.status === 'Completed' ? { ...todo, completedAt: now } : todo)),
+				{ id: 'x', text: 'Old idea', status: 'Active', deletedAt: now },
+			]);
+			await page.getByRole('button', { name: 'Completed', exact: true }).click();
+			await expect(page.getByText(/done in the last 7 days/)).toBeVisible();
+			await expect(page.getByRole('heading', { name: /^Today/ })).toBeVisible();
+			await expectNoViolations(page);
+			// The shortcuts are hidden on touch screens.
+			const more = page.getByRole('button', { name: /more shortcuts/ });
+			if (await more.isVisible()) {
+				await more.click();
+				await expect(page.getByText('On the task that has focus:')).toBeVisible();
+			}
+			await page.getByRole('button', { name: 'Recently deleted (1)' }).click();
+			await expect(page.getByRole('heading', { name: 'Recently deleted' })).toBeFocused();
+			await page.getByRole('button', { name: 'Delete all for good…' }).click();
+			await expectNoViolations(page);
+		});
+
 		test('the undo toast has none', async ({ page }) => {
 			await openWith(page, sample);
 			await page.getByRole('button', { name: 'Delete "Buy groceries"' }).click({ force: true });

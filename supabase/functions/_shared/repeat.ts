@@ -125,6 +125,29 @@ export function nextDue(due: string | null, rule: Pick<RepeatRule, 'repeat' | 'e
 	return next;
 }
 
+/** Whole days from one date to another (negative when `to` is earlier). Daylight saving cannot skew it. */
+export function daysBetween(from: string, to: string): number {
+	const utc = (iso: string) => {
+		const [y = 0, m = 1, d = 1] = iso.split('-').map(Number);
+		return Date.UTC(y, m - 1, d);
+	};
+	return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/**
+ * A repeating todo done (or skipped) on `today`: its next due date, and its start date moved on
+ * by as many days, so "start a week before it is due" holds for every occurrence. A start date
+ * with no due date to keep a distance from is dropped.
+ */
+export function advance(
+	todo: { due: string | null; start: string | null } & Pick<RepeatRule, 'repeat' | 'every' | 'weekdaysOnly' | 'afterDone'>,
+	today: string,
+): { due: string; start: string | null } {
+	const due = nextDue(todo.due, todo, today);
+	const start = todo.start !== null && todo.due !== null ? addInterval(todo.start, 'daily', daysBetween(todo.due, due)) : null;
+	return { due, start };
+}
+
 const UNITS: Record<Interval, [string, string]> = {
 	daily: ['day', 'days'],
 	weekly: ['week', 'weeks'],

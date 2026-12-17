@@ -6,7 +6,7 @@ import { ACTIVE, COMPLETED, EMPTY_FIELDS, STORAGE_KEY, readSavedTodos, saveTodos
 import { beforeEach } from 'vitest';
 
 function todo(id: string, overrides: Partial<Todo> = {}): Todo {
-	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, ...overrides };
+	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null, ...overrides };
 }
 
 const ids = (todos: Todo[]) => todos.map((t) => t.id);

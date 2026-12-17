@@ -62,6 +62,18 @@ test('signs in with an emailed code and keeps two devices in step', async ({ bro
 	await laptop.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
 	await expect(rowTexts(laptop)).toContainText(['Added on the phone']);
 
+	// Earlier versions, through the real client library: putting back the list as it was before
+	// the phone's change takes that change out, on the server too; Undo brings it back.
+	await laptop.getByRole('button', { name: 'Show earlier versions' }).click();
+	const restore = laptop.getByRole('button', { name: /^Restore the list as it was today, .*, \d tasks$/ });
+	await expect(restore).toBeFocused();
+	await expectNoViolations(laptop, '[role="dialog"]');
+	await restore.click();
+	await expect(rowTexts(laptop)).toHaveText(sample.map((todo) => todo.text));
+	await expect.poll(() => server.texts()).toEqual(sample.map((todo) => todo.text));
+	await laptop.getByRole('button', { name: 'Undo' }).click();
+	await expect.poll(() => server.texts()).toContain('Added on the phone');
+
 	// Still signed in after a reload, with the list loaded from the account.
 	await laptop.reload();
 	await expect(rowTexts(laptop)).toHaveText([...sample.map((todo) => todo.text), 'Added on the phone']);

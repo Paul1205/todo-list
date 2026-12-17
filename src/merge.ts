@@ -1,7 +1,10 @@
-import type { Subtask, Todo } from './todos';
+import { MAX_HISTORY, type Subtask, type Todo } from './todos';
 
 /** Fields merged one by one, so edits to different fields of one todo on two devices both survive. */
-const FIELDS = ['text', 'status', 'priority', 'due', 'time', 'notes', 'tags', 'repeat', 'every', 'weekdaysOnly', 'afterDone', 'subtasks'] as const satisfies readonly (keyof Todo)[];
+const FIELDS = [
+	'text', 'status', 'priority', 'due', 'time', 'start', 'notes', 'tags', 'repeat', 'every', 'weekdaysOnly', 'afterDone', 'subtasks',
+	'completedAt', 'history', 'deletedAt',
+] as const satisfies readonly (keyof Todo)[];
 const SUBTASK_FIELDS = ['text', 'done'] as const satisfies readonly (keyof Subtask)[];
 
 type Field = (typeof FIELDS)[number];
@@ -37,8 +40,14 @@ export function sameTodos(a: readonly Todo[], b: readonly Todo[]): boolean {
 function mergeTodo(base: Todo, mine: Todo, theirs: Todo): Todo {
 	const merged: Todo = { ...theirs, isEditable: mine.isEditable };
 	for (const field of FIELDS) {
-		if (field !== 'subtasks' && !sameValue(mine[field], base[field])) Object.assign(merged, { [field]: mine[field] });
+		if (field !== 'subtasks' && field !== 'history' && !sameValue(mine[field], base[field])) Object.assign(merged, { [field]: mine[field] });
 	}
+	// When a repeating todo was done: completions recorded on either side are all kept, and one
+	// taken back (by Undo) on one side goes.
+	const mineAdded = mine.history.filter((at) => !base.history.includes(at));
+	const mineRemoved = new Set(base.history.filter((at) => !mine.history.includes(at)));
+	merged.history = [...new Set([...theirs.history, ...mineAdded])].filter((at) => !mineRemoved.has(at)).sort().slice(-MAX_HISTORY);
+	if (merged.status !== 'Completed') merged.completedAt = null;
 	// Subtasks are a list of their own, merged item by item like the todos: ticking a step on one
 	// device and adding a step on another both survive.
 	merged.subtasks = mergeList(base.subtasks, mine.subtasks, theirs.subtasks, SUBTASK_LIST);

@@ -12,10 +12,14 @@ import { TodoViewOptions } from './todo-view-options';
 import { addInterval, describeDue, dateFromISO } from './dates';
 import {
 	ACTIVE,
+	COMPLETED,
 	STORAGE_KEY,
 	allTags,
+	deletedTodos,
+	doneLately,
+	dueNow,
 	filterTodos,
-	isDueBy,
+	isLive,
 	isOverdue,
 	loadTodos,
 	parseTodos,
@@ -39,11 +43,23 @@ import { syncSummary, useCloudSync } from './use-cloud-sync';
 import { SyncPanel } from './sync-panel';
 import { AppMenu } from './app-menu';
 import { BulkBar } from './bulk-bar';
-import { UpcomingList } from './upcoming-list';
+import { DayList } from './day-list';
+import { TrashList } from './trash-list';
+import { ShortcutsHelp } from './shortcuts-help';
+import { useAppBadge } from './use-app-badge';
 import { CalendarPanel } from './calendar-panel';
+import { VersionsPanel } from './versions-panel';
 import { readLaunch, withoutLaunch } from './launch';
 
 export const UNDO_TIMEOUT_MS = 6000;
+
+/** The Completed view counts what was done in this many days. */
+const REVIEW_DAYS = 7;
+
+function reviewText(count: number): string {
+	if (count === 0) return `Nothing done in the last ${String(REVIEW_DAYS)} days yet.`;
+	return `${String(count)} ${count === 1 ? 'task' : 'tasks'} done in the last ${String(REVIEW_DAYS)} days, repeats included.`;
+}
 
 interface Undo {
 	/** Shown in the toast. */
@@ -73,6 +89,10 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const [tag, setTag] = useState<string | null>(null);
 	const [sort, setSort] = useSort();
 	const [undo, setUndo] = useState<Undo | null>(null);
+	// Recently deleted is shown in place of the list. UI state only.
+	const [showTrash, setShowTrash] = useState(false);
+	const trashButtonRef = useRef<HTMLButtonElement>(null);
+	const [showKeys, setShowKeys] = useState(false);
 	// Selection mode: the row checkboxes select todos for the bulk bar. UI state only.
 	const [selecting, setSelecting] = useState(false);
 	const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -89,6 +109,11 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	useEffect(() => {
 		saveTodos(todos);
 	}, [todos]);
+
+	// What has been in Recently deleted for TRASH_DAYS goes for good: on opening, and each day.
+	useEffect(() => {
+		dispatch({ type: 'purgeExpired', now: new Date().toISOString() });
+	}, [today]);
 
 	useEffect(() => {
 		// Take the shortcut or share out of the address, so a reload does not repeat it.
@@ -187,6 +212,9 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 			} else if (event.key === '/') {
 				event.preventDefault();
 				searchRef.current?.focus();
+			} else if (event.key === '?') {
+				event.preventDefault();
+				setShowKeys((shown) => !shown);
 			}
 		};
 		window.addEventListener('keydown', onKeyDown);
@@ -196,12 +224,37 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	// dispatch is stable, so these callbacks never change and memo'd children skip re-renders.
 	const addTodo = useCallback((fields: TodoFields) => { dispatch({ type: 'add', ...fields }); }, []);
 	const remove = useCallback((id: string) => {
-		const removed = removedBy(todosRef.current, { type: 'remove', id });
-		const text = removed[0]?.todo.text;
+		const before = todosRef.current.find((todo) => todo.id === id);
 		dispatch({ type: 'remove', id });
-		if (text !== undefined) {
-			setUndo({ message: `Deleted "${text}"`, action: { type: 'restore', removed }, undone: 'Todo restored.', focusId: id });
+		if (before) {
+			setUndo({ message: `Deleted "${before.text}"`, action: { type: 'undelete', ids: [id] }, undone: 'Todo restored.', focusId: id });
 		}
+	}, []);
+	const skip = useCallback((id: string) => {
+		const before = todosRef.current.find((todo) => todo.id === id);
+		if (before?.repeat === 'none' || before?.status !== ACTIVE) return;
+		const day = todayRef.current;
+		dispatch({ type: 'skipMany', ids: [id], today: day });
+		const next = todosReducer([before], { type: 'skipMany', ids: [id], today: day })[0]?.due;
+		const when = next ? describeDue(next, dateFromISO(day)).label : '';
+		setAnnouncement(`Skipped "${before.text}", next due ${when}.`);
+		setUndo({ message: `Skipped "${before.text}", next due ${when}`, action: { type: 'put', todo: before }, undone: 'Todo moved back.', focusId: id });
+	}, []);
+	const undelete = useCallback((ids: string[]) => {
+		dispatch({ type: 'undelete', ids });
+		setAnnouncement(ids.length === 1 ? 'Todo restored.' : `${String(ids.length)} todos restored.`);
+	}, []);
+	const purge = useCallback((ids: string[]) => {
+		const removed = removedBy(todosRef.current, ids);
+		dispatch({ type: 'purge', ids });
+		const what = removed.length === 1 ? `"${removed[0]?.todo.text ?? ''}"` : `${String(removed.length)} todos`;
+		setAnnouncement(`Deleted ${what} for good.`);
+		setUndo({ message: `Deleted ${what} for good`, action: { type: 'restore', removed }, undone: 'Put back in Recently deleted.', focusId: null });
+	}, []);
+	const closeTrash = useCallback(() => {
+		setShowTrash(false);
+		// The button that opened it comes back with the list: focus it once it has rendered.
+		requestAnimationFrame(() => { trashButtonRef.current?.focus(); });
 	}, []);
 	const toggle = useCallback((id: string) => {
 		const before = todosRef.current.find((todo) => todo.id === id);
@@ -239,17 +292,49 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const toggleSubtask = useCallback((id: string, subtaskId: string) => { dispatch({ type: 'toggleSubtask', id, subtaskId }); }, []);
 	const reschedule = useCallback((id: string, due: string) => { rescheduleMany([id], due); }, [rescheduleMany]);
 	const clearCompleted = useCallback(() => {
-		const removed = removedBy(todosRef.current, { type: 'clearCompleted' });
+		const cleared = todosRef.current.filter((todo) => isLive(todo) && todo.status === COMPLETED);
 		dispatch({ type: 'clearCompleted' });
-		if (removed.length > 0) {
+		if (cleared.length > 0) {
 			setUndo({
-				message: `Cleared ${String(removed.length)} completed ${removed.length === 1 ? 'todo' : 'todos'}`,
-				action: { type: 'restore', removed },
-				undone: removed.length === 1 ? 'Todo restored.' : `${String(removed.length)} todos restored.`,
-				focusId: removed[0]?.todo.id ?? null,
+				message: `Cleared ${String(cleared.length)} completed ${cleared.length === 1 ? 'todo' : 'todos'}`,
+				action: { type: 'undelete', ids: cleared.map((todo) => todo.id) },
+				undone: cleared.length === 1 ? 'Todo restored.' : `${String(cleared.length)} todos restored.`,
+				focusId: cleared[0]?.id ?? null,
 			});
 		}
 	}, []);
+
+	// Shortcuts for the row that has focus (J and K: the next or previous row). X checks it off, E
+	// edits it, S skips it, T moves it to today, Delete deletes it. Typing in a field is left alone.
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || isTyping(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+			const rows = Array.from(document.querySelectorAll<HTMLElement>('.ListCard .TodoItem:not(.isEditing)'));
+			const focused = document.activeElement;
+			const index = rows.findIndex((item) => focused !== null && item.contains(focused));
+			const key = event.key.toLowerCase();
+			if (key === 'j' || key === 'k') {
+				const down = key === 'j';
+				const target = rows[index === -1 ? (down ? 0 : rows.length - 1) : index + (down ? 1 : -1)];
+				if (!target) return;
+				event.preventDefault();
+				target.querySelector<HTMLElement>('.TodoContent input')?.focus();
+				return;
+			}
+			const row = rows[index];
+			if (!row) return;
+			const press = (action: string) => row.querySelector<HTMLElement>(`[data-action="${action}"]`)?.click();
+			if (key === 'x') row.querySelector<HTMLElement>('.TodoContent input')?.click();
+			else if (key === 'e') press('edit');
+			else if (key === 's') press('skip');
+			else if (key === 't' && row.dataset.id) rescheduleMany([row.dataset.id], todayRef.current);
+			else if (event.key === 'Delete') press('delete');
+			else return;
+			event.preventDefault();
+		};
+		window.addEventListener('keydown', onKeyDown);
+		return () => { window.removeEventListener('keydown', onKeyDown); };
+	}, [rescheduleMany]);
 	const importTodos = useCallback((imported: Todo[], skipped: number) => {
 		const previous = todosRef.current;
 		dispatch({ type: 'replace', todos: imported });
@@ -261,6 +346,13 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 			focusId: null,
 		});
 	}, []);
+	const restoreVersion = useCallback((restored: Todo[], label: string) => {
+		const previous = todosRef.current;
+		dispatch({ type: 'replace', todos: restored });
+		const when = label.startsWith('Today') ? label.toLowerCase() : `on ${label}`;
+		setAnnouncement(`Restored the list as it was ${when}.`);
+		setUndo({ message: `Restored the list as it was ${when}`, action: { type: 'replace', todos: previous }, undone: 'Restore undone.', focusId: null });
+	}, []);
 	const focusNewTodo = useCallback(() => { newTodoRef.current?.focus(); }, []);
 	const dismissUndo = useCallback(() => { setUndo(null); }, []);
 
@@ -268,15 +360,18 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 	const sync = useCloudSync(cloud, todos, dispatch);
 	const reminders = useReminders(todos, today, { backend: cloud, userId: sync.user === undefined ? undefined : sync.user?.id ?? null });
 
-	const activeTodos = todos.filter((todo) => todo.status === ACTIVE).length;
-	const completedTodos = todos.length - activeTodos;
-	const percentDone = todos.length === 0 ? 0 : Math.round((completedTodos / todos.length) * 100);
+	const live = todos.filter(isLive);
+	const deleted = deletedTodos(todos);
+	const activeTodos = live.filter((todo) => todo.status === ACTIVE).length;
+	const completedTodos = live.length - activeTodos;
+	const percentDone = live.length === 0 ? 0 : Math.round((completedTodos / live.length) * 100);
 	const tags = allTags(todos);
 	// A tag filter whose last todo was retagged or deleted shows everything again.
 	const activeTag = tag !== null && tags.includes(tag) ? tag : null;
 	const trimmedQuery = query.trim();
 	const tagged = activeTag ? ` tagged #${activeTag}` : '';
-	const dueTodos = todos.filter((todo) => isDueBy(todo, today));
+	const dueTodos = dueNow(todos, today);
+	useAppBadge(dueTodos.length);
 	const overdueIds = dueTodos.filter((todo) => isOverdue(todo, today)).map((todo) => todo.id);
 	const byDate = filter === 'Today' || filter === 'Upcoming';
 	const kind = filter === 'All' || byDate ? '' : `${filter.toLowerCase()} `;
@@ -308,11 +403,18 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 		setAnnouncement(`Tagged ${what} #${tagName}.`);
 		setUndo({ message: `Tagged ${what} #${tagName}`, action: { type: 'putMany', todos: chosen }, undone: 'Tags put back.', focusId: null });
 	};
+	const repeating = chosen.filter((todo) => todo.repeat !== 'none' && todo.status === ACTIVE);
+	const bulkSkip = () => {
+		if (repeating.length === 0) return;
+		dispatch({ type: 'skipMany', ids: repeating.map((todo) => todo.id), today });
+		const skipped = repeating.length === 1 ? `"${repeating[0]?.text ?? ''}"` : `${String(repeating.length)} todos`;
+		setAnnouncement(`Skipped ${skipped} to the next date.`);
+		setUndo({ message: `Skipped ${skipped}`, action: { type: 'putMany', todos: repeating }, undone: 'Todos moved back.', focusId: null });
+	};
 	const bulkDelete = () => {
-		const removed = removedBy(todos, { type: 'removeMany', ids: chosenIds });
 		dispatch({ type: 'removeMany', ids: chosenIds });
 		setAnnouncement(`Deleted ${what}.`);
-		setUndo({ message: `Deleted ${what}`, action: { type: 'restore', removed }, undone: 'Todos restored.', focusId: chosenIds[0] ?? null });
+		setUndo({ message: `Deleted ${what}`, action: { type: 'undelete', ids: chosenIds }, undone: 'Todos restored.', focusId: chosenIds[0] ?? null });
 		stopSelecting();
 	};
 
@@ -326,6 +428,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 				>
 					{cloud && <SyncPanel cloud={sync} />}
 					{cloud && sync.user && <CalendarPanel key={sync.user.id} backend={cloud} announce={setAnnouncement} />}
+					{cloud && sync.user && <VersionsPanel key={`versions-${sync.user.id}`} backend={cloud} restore={restoreVersion} />}
 					<BackupPanel
 						todos={todos}
 						today={today}
@@ -343,14 +446,14 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					role="progressbar"
 					aria-label="Todos completed"
 					aria-valuemin={0}
-					aria-valuemax={todos.length}
+					aria-valuemax={live.length}
 					aria-valuenow={completedTodos}
-					aria-valuetext={`${String(completedTodos)} of ${String(todos.length)} done`}
+					aria-valuetext={`${String(completedTodos)} of ${String(live.length)} done`}
 				>
 					<div className="Progress-bar" style={{ width: `${String(percentDone)}%` }} />
 				</div>
 				<span className="Progress-label" aria-hidden="true">
-					{completedTodos} of {todos.length} done
+					{completedTodos} of {live.length} done
 				</span>
 			</div>
 
@@ -361,7 +464,7 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 				<TodoSearch query={query} setQuery={setQuery} inputRef={searchRef} />
 			</div>
 			<TodoViewOptions sort={sort} setSort={setSort} tags={tags} tag={activeTag} setTag={setTag}>
-				{todos.length > 0 && (
+				{live.length > 0 && (
 					<button
 						ref={selectButtonRef}
 						type="button"
@@ -383,13 +486,16 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					complete={bulkComplete}
 					moveTo={bulkMove}
 					addTag={bulkTag}
+					{...(repeating.length > 0 ? { skip: bulkSkip } : {})}
 					remove={bulkDelete}
 					done={stopSelecting}
 				/>
 			)}
 
 			<section className="Card ListCard" aria-label="Todos">
-				{todos.length === 0 ? (
+				{showTrash ? (
+					<TrashList todos={deleted} today={today} restore={undelete} purge={purge} close={closeTrash} />
+				) : live.length === 0 ? (
 					<div className="EmptyState">
 						<Icon name="sparkle" width={28} height={28} />
 						<p className="EmptyState-title">Nothing on your list</p>
@@ -397,6 +503,12 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 					</div>
 				) : (
 					<>
+					{filter === 'Completed' && (
+						<p className="ReviewBar">
+							<Icon name="check" width={15} height={15} />
+							{reviewText(doneLately(todos, today, REVIEW_DAYS))}
+						</p>
+					)}
 					{byDate && overdueIds.length > 0 && (
 						<div className="OverdueBar">
 							<span>{overdueIds.length} overdue</span>
@@ -416,35 +528,50 @@ export const Board = memo(function Board({ cloud = null }: { cloud?: CloudBacken
 							editTodo,
 							handleSave,
 							reschedule,
+							skip,
 							toggleSubtask,
 							focusNewTodo,
 							move,
 							announce: setAnnouncement,
 						};
-						return filter === 'Upcoming'
-							? <UpcomingList {...listProps} todos={shown} emptyMessage={emptyMessage} />
-							: <TodoList {...listProps} todos={shown} canReorder={viewSort === 'manual'} emptyMessage={emptyMessage} />;
+						if (filter === 'Upcoming' || (filter === 'Completed' && sort === 'manual')) {
+							return <DayList {...listProps} todos={shown} emptyMessage={emptyMessage} by={filter === 'Upcoming' ? 'upcoming' : 'done'} />;
+						}
+						return <TodoList {...listProps} todos={shown} canReorder={viewSort === 'manual'} emptyMessage={emptyMessage} />;
 					})()}
 					</>
 				)}
+				{!showTrash && (
 				<footer className="ListFooter">
 					<p className="Counts">
 						<span>{activeTodos} active</span>
 						<span aria-hidden="true">·</span>
 						<span>{completedTodos} completed</span>
 					</p>
-					<button type="button" className="Button Button--ghost Button--small" onClick={clearCompleted} disabled={completedTodos === 0}>
-						Clear completed
-					</button>
+					<div className="ListFooter-actions">
+						{deleted.length > 0 && (
+							<button
+								ref={trashButtonRef}
+								type="button"
+								className="Button Button--ghost Button--small"
+								onClick={() => {
+									if (selecting) stopSelecting();
+									setShowTrash(true);
+								}}
+							>
+								<Icon name="trash" width={15} height={15} />
+								Recently deleted ({deleted.length})
+							</button>
+						)}
+						<button type="button" className="Button Button--ghost Button--small" onClick={clearCompleted} disabled={completedTodos === 0}>
+							Clear completed
+						</button>
+					</div>
 				</footer>
+				)}
 			</section>
 
-			<p className="Shortcuts">
-				<span><kbd>N</kbd> new task</span>
-				<span><kbd>/</kbd> search</span>
-				{viewSort === 'manual' && filter !== 'Upcoming' && <span><kbd>Alt</kbd> <kbd>↑</kbd> <kbd>↓</kbd> reorder</span>}
-				<span><kbd>Ctrl</kbd> <kbd>Z</kbd> undo</span>
-			</p>
+			<ShortcutsHelp open={showKeys} setOpen={setShowKeys} canReorder={viewSort === 'manual' && filter !== 'Upcoming'} />
 
 			<UndoToast undo={undo} onUndo={undoRemove} onDismiss={dismissUndo} />
 			<p className="sr-only" role="status" aria-live="polite">{announcement}</p>

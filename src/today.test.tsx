@@ -108,7 +108,7 @@ describe('overdue rows', () => {
 	});
 
 	it('reschedule leaves other todos and fields alone', () => {
-		const todo = (id: string, due: string | null): Todo => ({ id, text: id, status: 'Active', isEditable: false, ...EMPTY_FIELDS, due });
+		const todo = (id: string, due: string | null): Todo => ({ id, text: id, status: 'Active', isEditable: false, ...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null, due });
 		const list = [todo('a', '2026-01-01'), todo('b', null)];
 		const next = todosReducer(list, { type: 'reschedule', dues: { a: '2026-02-02', missing: '2026-03-03' } });
 		expect(next.map((t) => t.due)).toEqual(['2026-02-02', null]);

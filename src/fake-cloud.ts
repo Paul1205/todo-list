@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { CalendarAction, CloudBackend, CloudUser, RemoteList } from './cloud';
+import type { CalendarAction, CloudBackend, CloudUser, ListVersion, RemoteList } from './cloud';
 import { toSaved, toTodos, type Todo } from './todos';
 import type { PushDevice } from './push';
 
@@ -40,6 +40,10 @@ export class FakeServer {
 		this.beforeNextSave = null;
 		before?.();
 		if (expected !== this.revision) return null;
+		if (this.revision > 0) {
+			const kept = { id: this.revision, savedAt: new Date().toISOString(), count: this.todos.filter((todo) => todo.deletedAt === null).length, saved: this.saved };
+			this.versions = [kept, ...this.versions].slice(0, 30);
+		}
 		this.revision += 1;
 		this.saved = todos.map(toSaved);
 		this.notify();
@@ -56,6 +60,9 @@ export class FakeServer {
 		this.saved = [];
 		this.deleted = true;
 	}
+
+	/** Earlier versions of the list, newest first: here every save keeps one. */
+	versions: (ListVersion & { saved: unknown[] })[] = [];
 
 	/** The user's calendar feed token, if they made one. */
 	calendarToken: string | null = null;
@@ -104,6 +111,8 @@ export function fakeBackend(server: FakeServer, user: CloudUser | null = ALICE) 
 		pushKey: vi.fn<() => Promise<string | null>>(() => Promise.resolve(null)),
 		savePushDevice: vi.fn<(device: PushDevice) => Promise<void>>(() => Promise.resolve()),
 		deletePushDevice: vi.fn<(endpoint: string) => Promise<void>>(() => Promise.resolve()),
+		listVersions: vi.fn(() => Promise.resolve().then(() => server.versions.map(({ id, savedAt, count }) => ({ id, savedAt, count })))),
+		loadVersion: vi.fn((id: number) => Promise.resolve().then(() => toTodos(server.versions.find((version) => version.id === id)?.saved ?? []))),
 		calendarFeed: vi.fn((action: CalendarAction) => Promise.resolve().then(() => {
 			if (action === 'new') server.calendarToken = crypto.randomUUID();
 			if (action === 'off') server.calendarToken = null;

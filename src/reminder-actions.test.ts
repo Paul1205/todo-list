@@ -12,7 +12,7 @@ describe('a reminder button', () => {
 		const list = [{ id: 'z', text: 'Other', status: 'Active' }, { id: 'a', text: 'Dentist', status: 'Active', due: '2026-12-15', time: '09:00', notes: 'n', future: 1 }];
 		const result = applyReminderAction(list, target, 'done', NOW, TZ);
 		expect(result).toMatchObject({ outcome: 'done' });
-		expect(result.todos).toEqual([list[0], { ...list[1], status: 'Completed' }]);
+		expect(result.todos).toEqual([list[0], { ...list[1], status: 'Completed', completedAt: NOW.toISOString() }]);
 		expect(list[1]?.status).toBe('Active');
 	});
 
@@ -28,6 +28,12 @@ describe('a reminder button', () => {
 		expect(result.todos?.[0]).toMatchObject({ status: 'Active', due: '2026-12-21', time: '09:00', subtasks: [{ id: 's', text: 'Notes', done: false }] });
 	});
 
+	it('remembers when a repeating todo was done, and moves its start date with it', () => {
+		const list = [{ id: 'a', text: 'Report', status: 'Active', due: '2026-12-15', time: '09:00', start: '2026-12-12', repeat: 'weekly', history: ['2026-12-08T08:00:00.000Z'] }];
+		const result = applyReminderAction(list, target, 'done', NOW, TZ);
+		expect(result.todos?.[0]).toMatchObject({ due: '2026-12-22', start: '2026-12-19', history: ['2026-12-08T08:00:00.000Z', NOW.toISOString()] });
+	});
+
 	it('snoozes an hour from now, across midnight in the device time zone', () => {
 		const late = { ...target, time: '23:30' };
 		const list = [{ id: 'a', text: 'Late', status: 'Active', due: '2026-12-15', time: '23:30' }];
@@ -37,7 +43,7 @@ describe('a reminder button', () => {
 
 	it('leaves a todo alone that changed, was done or was deleted since the reminder', () => {
 		const base = { id: 'a', text: 'Dentist', status: 'Active', due: '2026-12-15', time: '09:00' };
-		for (const list of [[{ ...base, time: '10:00' }], [{ ...base, due: '2026-12-16' }], [{ ...base, status: 'Completed' }], [], 'nonsense']) {
+		for (const list of [[{ ...base, time: '10:00' }], [{ ...base, due: '2026-12-16' }], [{ ...base, status: 'Completed' }], [{ ...base, deletedAt: '2026-12-15T07:00:00.000Z' }], [], 'nonsense']) {
 			expect(applyReminderAction(list, target, 'done', NOW, TZ)).toEqual({ todos: null, outcome: 'stale' });
 		}
 	});

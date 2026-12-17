@@ -20,7 +20,8 @@ afterEach(() => {
 	cleanup();
 });
 
-const saved = () => parseTodos(localStorage.getItem(STORAGE_KEY));
+// Deleted todos stay saved, in Recently deleted, until they go for good.
+const saved = () => parseTodos(localStorage.getItem(STORAGE_KEY)).filter((todo) => todo.deletedAt === null);
 const byId = (id: string) => saved().find((todo) => todo.id === id);
 const bar = () => screen.getByRole('toolbar', { name: 'Selected todos' });
 

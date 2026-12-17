@@ -1,5 +1,5 @@
-import { addInterval, nextDue, todayISO } from './dates';
-import { NO_REPEAT, readRepeat, savedRepeat, type Repeat } from '../supabase/functions/_shared/repeat';
+import { addInterval, dateFromISO, todayISO } from './dates';
+import { NO_REPEAT, advance, readRepeat, savedRepeat, type Repeat } from '../supabase/functions/_shared/repeat';
 import { mergeTodos, sameTodos } from './merge';
 
 export const STORAGE_KEY = 'todo-list.todos';
@@ -40,6 +40,8 @@ export interface TodoFields {
 	due: string | null;
 	/** Local time of day as HH:MM (24-hour), or null for none. Only set when `due` is. */
 	time: string | null;
+	/** Local date as YYYY-MM-DD before which the todo stays out of the way, or null to show it now. */
+	start: string | null;
 	/** Free-form details, '' for none. */
 	notes: string;
 	/** Normalised tags (see normalizeTag), without the leading #. */
@@ -56,7 +58,7 @@ export interface TodoFields {
 	subtasks: Subtask[];
 }
 
-export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, time: null, notes: '', tags: [], ...NO_REPEAT, subtasks: [] };
+export const EMPTY_FIELDS: Omit<TodoFields, 'text'> = { priority: 'none', due: null, time: null, start: null, notes: '', tags: [], ...NO_REPEAT, subtasks: [] };
 
 export const MAX_TAGS = 10;
 const MAX_TAG_LENGTH = 30;
@@ -105,32 +107,86 @@ export function extractHashtags(input: string): { text: string; tags: string[] }
 export interface Todo extends TodoFields {
 	id: string;
 	status: TodoStatus;
+	/** When it was checked off (an ISO timestamp), or null while it is to do. */
+	completedAt: string | null;
+	/** When a repeating todo was done, oldest first (ISO timestamps), at most MAX_HISTORY. */
+	history: string[];
+	/** When it was deleted (an ISO timestamp): it stays in Recently deleted until TRASH_DAYS later. */
+	deletedAt: string | null;
 	isEditable: boolean;
 }
 
-/** A removed todo and where it was, so it can be put back by Undo. */
+/** A new todo's state: to do, never done, not deleted. */
+export const NEW_STATE = { status: ACTIVE, completedAt: null, history: [], deletedAt: null, isEditable: false } as const satisfies Omit<Todo, 'id' | keyof TodoFields>;
+
+/** A todo taken out of the list for good, and where it was, so Undo can put it back. */
 export interface RemovedTodo {
 	todo: Todo;
 	index: number;
 }
 
+/** The todos with these ids, and where they are, for Undo of deleting them for good. */
+export function removedBy(todos: readonly Todo[], ids: readonly string[]): RemovedTodo[] {
+	const wanted = new Set(ids);
+	return todos.flatMap((todo, index) => (wanted.has(todo.id) ? [{ todo: { ...todo, isEditable: false }, index }] : []));
+}
+
+/** Deleted todos can be restored for this many days. */
+export const TRASH_DAYS = 30;
+
+/** How many completions of a repeating todo are remembered. */
+export const MAX_HISTORY = 100;
+
+/** Not deleted. Everything but Recently deleted shows only these. */
+export function isLive(todo: Todo): boolean {
+	return todo.deletedAt === null;
+}
+
+/** A todo to do that starts later: it stays out of Today, Upcoming and Active until then. */
+export function isWaiting(todo: Todo, today: string): boolean {
+	return todo.status === ACTIVE && todo.start !== null && todo.start > today;
+}
+
+/** The deleted todos, most recently deleted first. */
+export function deletedTodos(todos: readonly Todo[]): Todo[] {
+	return todos.filter((todo) => todo.deletedAt !== null).sort((a, b) => ((a.deletedAt ?? '') < (b.deletedAt ?? '') ? 1 : -1));
+}
+
+/** True once a deleted todo has been in Recently deleted for TRASH_DAYS. */
+export function isExpired(todo: Todo, now: Date): boolean {
+	return todo.deletedAt !== null && now.getTime() - Date.parse(todo.deletedAt) >= TRASH_DAYS * 86_400_000;
+}
+
+/**
+ * `at` is the time of the change as an ISO timestamp (now, if left out): it dates completions and
+ * deletions. `today` is the local date, needed to move a repeating todo to its next due date.
+ */
 export type TodoAction =
 	| ({ type: 'add' } & TodoFields)
-	| { type: 'remove'; id: string }
-	| { type: 'removeMany'; ids: string[] }
+	/** Delete: the todos go to Recently deleted. */
+	| { type: 'remove'; id: string; at?: string }
+	| { type: 'removeMany'; ids: string[]; at?: string }
+	/** Take todos out of Recently deleted, back into the list. */
+	| { type: 'undelete'; ids: string[] }
+	/** Delete for good. */
+	| { type: 'purge'; ids: string[] }
+	/** Put todos deleted for good back where they were (Undo). */
+	| { type: 'restore'; removed: RemovedTodo[] }
+	/** Delete for good what has been in Recently deleted for TRASH_DAYS. */
+	| { type: 'purgeExpired'; now: string }
 	/** Check off several todos at once; repeating ones move to their next date, as with toggle. */
-	| { type: 'completeMany'; ids: string[]; today: string }
+	| { type: 'completeMany'; ids: string[]; today: string; at?: string }
 	| { type: 'tagMany'; ids: string[]; tag: string }
-	/** `today` is the local date, needed to move a repeating todo to its next due date. */
-	| { type: 'toggle'; id: string; today: string }
+	| { type: 'toggle'; id: string; today: string; at?: string }
+	/** Move repeating todos to their next date without counting them as done. */
+	| { type: 'skipMany'; ids: string[]; today: string }
 	| { type: 'setEditable'; id: string; isEditable: boolean }
 	| { type: 'toggleSubtask'; id: string; subtaskId: string }
 	| ({ type: 'save'; id: string } & TodoFields)
 	| { type: 'move'; id: string; targetId: string }
 	/** New due dates by todo id, e.g. to move overdue todos to today, or to undo that. */
 	| { type: 'reschedule'; dues: Record<string, string | null> }
-	| { type: 'restore'; removed: RemovedTodo[] }
-	| { type: 'clearCompleted' }
+	| { type: 'clearCompleted'; at?: string }
 	| { type: 'sync'; todos: Todo[] }
 	/** Put back one todo as it was, e.g. to undo checking off a repeating todo. */
 	| { type: 'put'; todo: Todo }
@@ -176,18 +232,27 @@ function inFilter(todo: Todo, filter: Filter, today: string): boolean {
 		case 'All':
 			return true;
 		case 'Today':
-			return isDueBy(todo, today);
+			return isDueBy(todo, today) && !isWaiting(todo, today);
 		case 'Upcoming':
-			return isDueBy(todo, addInterval(today, 'daily', UPCOMING_DAYS - 1));
-		default:
-			return todo.status === filter;
+			return isDueBy(todo, addInterval(today, 'daily', UPCOMING_DAYS - 1)) && !isWaiting(todo, today);
+		case 'Active':
+			return todo.status === ACTIVE && !isWaiting(todo, today);
+		case 'Completed':
+			return todo.status === COMPLETED;
 	}
 }
 
+/** What is due today or overdue, and has started: the Today count and the app icon's badge. */
+export function dueNow(todos: readonly Todo[], today: string): Todo[] {
+	return todos.filter((todo) => isLive(todo) && isDueBy(todo, today) && !isWaiting(todo, today));
+}
+
+/** The live todos a view shows. Deleted todos are only ever in Recently deleted. */
 export function filterTodos(todos: Todo[], filter: Filter, query = '', tag: string | null = null, today = todayISO()): Todo[] {
 	const needle = query.trim().toLocaleLowerCase();
 	return todos.filter(
 		(todo) =>
+			isLive(todo) &&
 			inFilter(todo, filter, today) &&
 			(tag === null || todo.tags.includes(tag)) &&
 			matches(todo, needle),
@@ -217,9 +282,32 @@ export function groupByDay(todos: readonly Todo[], today: string): DayGroup[] {
 	return [...groups.values()].sort((a, b) => (a.date === null ? -1 : b.date === null ? 1 : a.date < b.date ? -1 : 1));
 }
 
+/**
+ * Splits the Completed view by the day each todo was done, latest first. Todos done before the
+ * app recorded when (or with no date) come last, as Earlier (`date` null).
+ */
+export function groupByDone(todos: readonly Todo[]): DayGroup[] {
+	const groups = new Map<string, DayGroup>();
+	for (const todo of todos) {
+		const key = todo.completedAt === null ? 'earlier' : todayISO(new Date(todo.completedAt));
+		const group = groups.get(key) ?? { date: key === 'earlier' ? null : key, todos: [] };
+		group.todos.push(todo);
+		groups.set(key, group);
+	}
+	for (const group of groups.values()) group.todos.sort((a, b) => ((a.completedAt ?? '') < (b.completedAt ?? '') ? 1 : -1));
+	return [...groups.values()].sort((a, b) => (a.date === null ? 1 : b.date === null ? -1 : a.date < b.date ? 1 : -1));
+}
+
+/** How many things were done in the `days` days up to today: completed todos and repeats. */
+export function doneLately(todos: readonly Todo[], today: string, days: number): number {
+	const since = dateFromISO(addInterval(today, 'daily', -(days - 1))).getTime();
+	const recent = (at: string | null) => at !== null && Date.parse(at) >= since;
+	return todos.filter(isLive).reduce((sum, todo) => sum + (recent(todo.completedAt) ? 1 : 0) + todo.history.filter(recent).length, 0);
+}
+
 /** Every tag in use, alphabetically. */
 export function allTags(todos: Todo[]): string[] {
-	return [...new Set(todos.flatMap((todo) => todo.tags))].sort((a, b) => a.localeCompare(b));
+	return [...new Set(todos.filter(isLive).flatMap((todo) => todo.tags))].sort((a, b) => a.localeCompare(b));
 }
 
 export const SORTS = ['manual', 'due', 'priority'] as const;
@@ -268,37 +356,64 @@ export function sortTodos(todos: Todo[], sort: Sort): Todo[] {
 	return [...todos].sort(compare);
 }
 
-/** The todos the given action would remove, with their positions, for Undo. */
-export function removedBy(
-	todos: Todo[],
-	action: { type: 'remove'; id: string } | { type: 'removeMany'; ids: string[] } | { type: 'clearCompleted' },
-): RemovedTodo[] {
-	const removed: RemovedTodo[] = [];
-	const ids = action.type === 'removeMany' ? new Set(action.ids) : null;
-	todos.forEach((todo, index) => {
-		const goes = action.type === 'remove' ? todo.id === action.id : ids ? ids.has(todo.id) : todo.status === COMPLETED;
-		if (goes) {
-			removed.push({ todo: { ...todo, isEditable: false }, index });
-		}
-	});
-	return removed;
+/** A todo checked off at `at` on `today`: completed, or for a repeating one, on to its next date. */
+function checkOff(todo: Todo, today: string, at: string): Todo {
+	// A repeating todo is never completed: checking it off moves it to its next date, and its
+	// checklist starts over for the next time.
+	if (todo.repeat !== 'none') return { ...nextTime(todo, today), history: [...todo.history, at].slice(-MAX_HISTORY) };
+	return { ...todo, status: COMPLETED, completedAt: at };
 }
+
+/** A repeating todo moved on to its next date, its checklist reset (done or skipped). */
+function nextTime(todo: Todo, today: string): Todo {
+	const subtasks = todo.subtasks.some((subtask) => subtask.done) ? todo.subtasks.map((subtask) => ({ ...subtask, done: false })) : todo.subtasks;
+	return { ...todo, ...advance(todo, today), subtasks };
+}
+
+const stamp = (at: string | undefined) => at ?? new Date().toISOString();
 
 export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 	switch (action.type) {
 		case 'add':
-			return [...todos, { id: crypto.randomUUID(), ...fieldsOf(action), status: ACTIVE, isEditable: false }];
+			return [...todos, { id: crypto.randomUUID(), ...fieldsOf(action), ...NEW_STATE, history: [] }];
 		case 'remove':
-			return todos.filter((todo) => todo.id !== action.id);
 		case 'removeMany': {
+			const ids = new Set(action.type === 'remove' ? [action.id] : action.ids);
+			const at = stamp(action.at);
+			return todos.map((todo) => (ids.has(todo.id) && todo.deletedAt === null ? { ...todo, deletedAt: at, isEditable: false } : todo));
+		}
+		case 'undelete': {
 			const ids = new Set(action.ids);
-			return todos.filter((todo) => !ids.has(todo.id));
+			return todos.map((todo) => (ids.has(todo.id) && todo.deletedAt !== null ? { ...todo, deletedAt: null } : todo));
+		}
+		case 'purge': {
+			const ids = new Set(action.ids);
+			const next = todos.filter((todo) => !ids.has(todo.id) || todo.deletedAt === null);
+			return next.length === todos.length ? todos : next;
+		}
+		case 'restore': {
+			// Put each todo back at its old position (in ascending order, so earlier positions are
+			// filled first). Skip any that came back another way, e.g. from another tab.
+			const next = [...todos];
+			const present = new Set(todos.map((todo) => todo.id));
+			for (const { todo, index } of [...action.removed].sort((a, b) => a.index - b.index)) {
+				if (!present.has(todo.id)) next.splice(Math.min(index, next.length), 0, todo);
+			}
+			return next;
+		}
+		case 'purgeExpired': {
+			const now = new Date(action.now);
+			const next = todos.filter((todo) => !isExpired(todo, now));
+			return next.length === todos.length ? todos : next;
 		}
 		case 'completeMany': {
 			const ids = new Set(action.ids);
-			return todos.map((todo) =>
-				ids.has(todo.id) && todo.status === ACTIVE ? todosReducer([todo], { type: 'toggle', id: todo.id, today: action.today })[0] ?? todo : todo,
-			);
+			const at = stamp(action.at);
+			return todos.map((todo) => (ids.has(todo.id) && todo.status === ACTIVE && isLive(todo) ? checkOff(todo, action.today, at) : todo));
+		}
+		case 'skipMany': {
+			const ids = new Set(action.ids);
+			return todos.map((todo) => (ids.has(todo.id) && todo.status === ACTIVE && todo.repeat !== 'none' && isLive(todo) ? nextTime(todo, action.today) : todo));
 		}
 		case 'tagMany': {
 			const ids = new Set(action.ids);
@@ -311,15 +426,8 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 		case 'toggle':
 			return todos.map((todo) => {
 				if (todo.id !== action.id) return todo;
-				// A repeating todo is never completed: checking it off moves it to its next date.
-				// Its checklist starts over for the next time.
-				if (todo.status === ACTIVE && todo.repeat !== 'none') {
-					const subtasks = todo.subtasks.some((subtask) => subtask.done)
-						? todo.subtasks.map((subtask) => ({ ...subtask, done: false }))
-						: todo.subtasks;
-					return { ...todo, due: nextDue(todo.due, todo, action.today), subtasks };
-				}
-				return { ...todo, status: todo.status === ACTIVE ? COMPLETED : ACTIVE };
+				if (todo.status === ACTIVE) return checkOff(todo, action.today, stamp(action.at));
+				return { ...todo, status: ACTIVE, completedAt: null };
 			});
 		case 'reschedule':
 			return todos.map((todo) => {
@@ -352,23 +460,15 @@ export function todosReducer(todos: Todo[], action: TodoAction): Todo[] {
 			next.splice(to, 0, moved);
 			return next;
 		}
-		case 'restore': {
-			// Put each todo back at its old position (in ascending order, so earlier positions are
-			// filled first). Skip any that came back another way, e.g. from another tab.
-			const next = [...todos];
-			const present = new Set(todos.map((todo) => todo.id));
-			for (const { todo, index } of [...action.removed].sort((a, b) => a.index - b.index)) {
-				if (!present.has(todo.id)) next.splice(Math.min(index, next.length), 0, todo);
-			}
-			return next;
-		}
 		case 'sync': {
 			// Another tab saved newer data: take it, but keep a todo this tab is editing in edit mode.
 			const editing = new Set(todos.filter((todo) => todo.isEditable).map((todo) => todo.id));
 			return action.todos.map((todo) => (editing.has(todo.id) ? { ...todo, isEditable: true } : todo));
 		}
-		case 'clearCompleted':
-			return todos.filter((todo) => todo.status !== COMPLETED);
+		case 'clearCompleted': {
+			const at = stamp(action.at);
+			return todos.map((todo) => (todo.status === COMPLETED && todo.deletedAt === null ? { ...todo, deletedAt: at } : todo));
+		}
 		case 'put':
 			return todos.map((todo) => (todo.id === action.todo.id ? { ...action.todo, isEditable: todo.isEditable } : todo));
 		case 'putMany': {
@@ -393,6 +493,7 @@ function fieldsOf(fields: TodoFields): TodoFields {
 		priority: fields.priority,
 		due: fields.due,
 		time: fields.due !== null && fields.time !== null && TIME.test(fields.time) ? fields.time : null,
+		start: fields.start !== null && DATE.test(fields.start) ? fields.start : null,
 		notes: fields.notes,
 		tags: cleanTags(fields.tags),
 		...readRepeat({ ...fields }),
@@ -420,6 +521,11 @@ export function cleanSubtasks(raw: readonly unknown[]): Subtask[] {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** An ISO timestamp as the app writes them (Date#toISOString), or null. */
+function readStamp(value: unknown): string | null {
+	return typeof value === 'string' && value.length <= 30 && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value)) ? value : null;
+}
+
 export function isPriority(value: unknown): value is Priority {
 	return PRIORITIES.includes(value as Priority);
 }
@@ -438,6 +544,10 @@ export function toTodo(value: unknown): Todo | null {
 		priority: isPriority(todo.priority) ? todo.priority : 'none',
 		due,
 		time: due !== null && typeof todo.time === 'string' && TIME.test(todo.time) ? todo.time : null,
+		start: typeof todo.start === 'string' && DATE.test(todo.start) ? todo.start : null,
+		completedAt: todo.status === COMPLETED ? readStamp(todo.completedAt) : null,
+		history: Array.isArray(todo.history) ? todo.history.map(readStamp).filter((at): at is string => at !== null).sort().slice(-MAX_HISTORY) : [],
+		deletedAt: readStamp(todo.deletedAt),
 		notes: typeof todo.notes === 'string' ? todo.notes.slice(0, MAX_NOTES_LENGTH) : '',
 		tags: Array.isArray(todo.tags) ? cleanTags(todo.tags.filter((tag): tag is string => typeof tag === 'string')) : [],
 		...readRepeat(todo),
@@ -473,7 +583,7 @@ export function parseTodos(raw: string | null): Todo[] {
  * A todo as saved: edit mode is per-tab UI state, so it is left out, and so are fields at their
  * defaults, so lists that do not use a feature save exactly as they did before it existed.
  */
-export function toSaved({ id, text, status, priority, due, time, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks }: Todo): Record<string, unknown> {
+export function toSaved({ id, text, status, priority, due, time, start, notes, tags, repeat, every, weekdaysOnly, afterDone, subtasks, completedAt, history, deletedAt }: Todo): Record<string, unknown> {
 	return {
 		id,
 		text,
@@ -481,6 +591,10 @@ export function toSaved({ id, text, status, priority, due, time, notes, tags, re
 		...(priority === 'none' ? {} : { priority }),
 		...(due === null ? {} : { due }),
 		...(time === null ? {} : { time }),
+		...(start === null ? {} : { start }),
+		...(completedAt === null ? {} : { completedAt }),
+		...(history.length === 0 ? {} : { history }),
+		...(deletedAt === null ? {} : { deletedAt }),
 		...(notes === '' ? {} : { notes }),
 		...(tags.length === 0 ? {} : { tags }),
 		...savedRepeat({ repeat, every, weekdaysOnly, afterDone }),

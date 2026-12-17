@@ -22,6 +22,8 @@ export class FakeSupabase {
 	/** Set once the account is deleted. */
 	deleted = false;
 	calendarToken: string | null = null;
+	/** Earlier versions of the list, newest first: here every save keeps one. */
+	versions: { id: number; saved_at: string; todo_count: number; todos: Record<string, unknown>[] }[] = [];
 	/** Every request, for assertions about what the app sent. */
 	requests: { method: string; path: string; search: URLSearchParams; body: unknown }[] = [];
 	/** Tokens of signed-in sessions: one per device. */
@@ -99,12 +101,23 @@ export class FakeSupabase {
 		if (url.pathname === '/rest/v1/todo_lists' && request.method() === 'GET') {
 			return json(200, this.revision === 0 ? [] : [{ todos: this.todos, revision: this.revision }]);
 		}
+		if (url.pathname === '/rest/v1/todo_list_versions' && request.method() === 'GET') {
+			const id = /^eq\.(\d+)$/.exec(url.searchParams.get('id') ?? '')?.[1];
+			if (id === undefined) return json(200, this.versions.map(({ id: versionId, saved_at, todo_count }) => ({ id: versionId, saved_at, todo_count })));
+			const version = this.versions.find((kept) => kept.id === Number(id));
+			// .single() asks for one object rather than an array.
+			return version ? json(200, { todos: version.todos }) : json(406, { code: 'PGRST116', message: 'no rows' });
+		}
 		if (url.pathname === '/rest/v1/rpc/save_todo_list' && this.deleted) {
 			return json(403, { code: '42501', message: 'This account was deleted. Sign out on this device.' });
 		}
 		if (url.pathname === '/rest/v1/rpc/save_todo_list') {
 			const { expected_revision: expected, new_todos: todos } = body as { expected_revision: number; new_todos: Record<string, unknown>[] };
 			if (expected !== this.revision) return json(200, null);
+			if (this.revision > 0) {
+				const count = this.todos.filter((todo) => !('deletedAt' in todo)).length;
+				this.versions.unshift({ id: this.revision, saved_at: new Date().toISOString(), todo_count: count, todos: this.todos });
+			}
 			this.revision += 1;
 			this.todos = todos;
 			return json(200, this.revision);

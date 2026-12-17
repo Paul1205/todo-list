@@ -6,7 +6,7 @@ import { mergeTodos } from './merge';
 import { ACTIVE, EMPTY_FIELDS, MAX_SUBTASKS, STORAGE_KEY, cleanSubtasks, parseTodos, toSaved, todosReducer, type Subtask, type Todo } from './todos';
 
 function todo(id: string, overrides: Partial<Todo> = {}): Todo {
-	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, ...overrides };
+	return { id, text: id, status: ACTIVE, isEditable: false, ...EMPTY_FIELDS, completedAt: null, history: [], deletedAt: null, ...overrides };
 }
 const step = (id: string, done = false, text = id): Subtask => ({ id, text, done });
 

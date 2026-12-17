@@ -8,7 +8,7 @@ import { NO_REPEAT, extractHashtags, type Priority, type RepeatRule } from './to
  * and each finding can be dismissed, so a word that only looks like a date is easy to keep.
  */
 
-export type QuickKind = 'due' | 'time' | 'priority' | 'repeat';
+export type QuickKind = 'due' | 'time' | 'priority' | 'repeat' | 'start';
 
 export interface QuickAdd {
 	/** The text with the recognised phrases and #tags taken out. */
@@ -19,6 +19,8 @@ export interface QuickAdd {
 	time?: string;
 	priority?: Priority;
 	repeat?: RepeatRule;
+	/** "start mon": hidden from Today and Active until then. */
+	start?: string;
 	/** The words each finding came from, for showing them. */
 	found: Partial<Record<QuickKind, string>>;
 }
@@ -229,6 +231,26 @@ const RULES: Rule[] = [
 	},
 ];
 
+/** "start", "starts on", "starting": followed by a date, the day the todo starts. */
+const START = /(?:^|\s)(start(?:s|ing)?(?:\s+on)?)\s+/gi;
+
+/** A start date ("start next monday") in the text: the date and where its words are. */
+function findStart(text: string, today: string): { start: string; from: number; to: number } | null {
+	for (const lead of text.matchAll(START)) {
+		const rest = text.slice(lead.index + lead[0].length);
+		for (const rule of RULES) {
+			if (rule.kind !== 'due') continue;
+			const match = rule.pattern.exec(rest);
+			// Only a date right after the word counts: "start running tomorrow" is due tomorrow.
+			if (match?.index !== 0) continue;
+			const due = rule.read(match, today)?.due;
+			if (!due) continue;
+			return { start: due, from: lead.index + lead[0].indexOf(lead[1] ?? ''), to: lead.index + lead[0].length + match[0].length };
+		}
+	}
+	return null;
+}
+
 /**
  * Parses a new todo's text. `ignore` lists the kinds the person dismissed, which are left in the
  * text. Each kind is taken from its first match only; a repeat that names a day also sets the due
@@ -239,6 +261,14 @@ export function parseQuickAdd(input: string, today = todayISO(), ignore: readonl
 	let text = withoutTags;
 	const result: QuickAdd = { text, tags, found: {} };
 	let repeatDue: string | undefined;
+	const tidy = (raw: string) => raw.replace(/\s+/g, ' ').replace(/\s+([.,;!?])(?=\s|$)/g, '$1').trim();
+	// Before the due dates, so "start fri" is not read as due Friday.
+	const start = ignore.includes('start') ? null : findStart(text, today);
+	if (start) {
+		result.start = start.start;
+		result.found.start = text.slice(start.from, start.to).trim();
+		text = tidy(`${text.slice(0, start.from)} ${text.slice(start.to)}`);
+	}
 	for (const rule of RULES) {
 		if (ignore.includes(rule.kind) || result.found[rule.kind] !== undefined) continue;
 		const match = rule.pattern.exec(text);
@@ -256,7 +286,7 @@ export function parseQuickAdd(input: string, today = todayISO(), ignore: readonl
 		const start = match.index + match[0].length - phrase.length;
 		text = `${text.slice(0, start)} ${text.slice(start + phrase.length)}`;
 		// Punctuation left hanging joins the word before it; "!high" and the like are left alone.
-		text = text.replace(/\s+/g, ' ').replace(/\s+([.,;!?])(?=\s|$)/g, '$1').trim();
+		text = tidy(text);
 	}
 	if (result.due === undefined && repeatDue !== undefined && !ignore.includes('due')) result.due = repeatDue;
 	// A todo never ends up with no text: "tomorrow" on its own stays a todo called "tomorrow".

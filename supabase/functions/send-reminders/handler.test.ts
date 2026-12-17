@@ -139,7 +139,7 @@ Deno.test('sends due reminders, encrypted for the device, once, and forgets gone
 		const done = await press('done', token);
 		assertEquals(await done.json(), { outcome: 'done' });
 		assertEquals(done.headers.get('access-control-allow-origin'), '*');
-		assertEquals(todos[0], { id: 'a', text: 'Dentist', status: 'Completed', due: '2026-12-15', time: '09:00' });
+		assertEquals(todos[0], { id: 'a', text: 'Dentist', status: 'Completed', due: '2026-12-15', time: '09:00', completedAt: '2026-12-15T08:05:00.000Z' });
 		assertEquals(revision, 2);
 		// Pressed again, or after it changed: nothing to do.
 		assertEquals(await (await press('done', token)).json(), { outcome: 'stale' });

@@ -21,11 +21,22 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   ("after done"). Checking one off moves it to its next date. Quick add understands
   `Standup every weekday`, `Bins every 2 weeks`, `Call grandma every other week` and
   `Water plants every 3 days after done`.
+- Skip this time: a repeating todo you won't do this round moves to its next date without counting
+  as done (row button, <kbd>S</kbd>, or several at once from Select). Each row shows how often it
+  was done in the last 30 days.
+- Start dates: `Renew passport jan 16 start dec 27`, or Start date when editing. Until then the todo
+  stays out of Today, Upcoming and Active (All still shows it, marked "Starts Dec 27"); a repeating
+  one moves its start date along with its due date.
+- Completed view: what you finished, grouped by day, with a count for the last 7 days.
 - Sort by due date or priority without losing your own order.
 - Search across text, notes and tags, combined with the All / Today / Upcoming / Active / Completed filter.
 - Drag the handle to reorder, or use the arrow keys on it (Alt+↑/↓ anywhere in a row).
+- Recently deleted (footer): deleted todos stay 30 days and can be restored, one by one or all.
 - Undo for Delete, Clear completed, checking off a repeating todo, moving due dates and Import (button in the toast, or Ctrl/⌘+Z).
-- Shortcuts: <kbd>N</kbd> new task, <kbd>/</kbd> search.
+- Shortcuts: <kbd>N</kbd> new task, <kbd>/</kbd> search, <kbd>?</kbd> for the rest: <kbd>J</kbd>/<kbd>K</kbd> move
+  between todos, <kbd>X</kbd> check off, <kbd>E</kbd> edit, <kbd>S</kbd> skip, <kbd>T</kbd> move to today,
+  <kbd>Delete</kbd> delete.
+- Installed, the app icon shows how many todos are due today or overdue (where the system supports badges).
 - Light and dark themes: follows the system until you pick one with the header toggle.
 - Changes made in another tab show up immediately.
 - Works offline and installs as an app; a new version waits until you choose to reload.
@@ -36,7 +47,9 @@ Todo list built with React 19, TypeScript and Vite. Todos are saved in the brows
   On their own, browsers only run the app while it is open, so that is when they come; with sync
   and the reminders function set up (below), they come while it is closed too.
 - Sync (optional): sign in with your email to keep the list in your account and on every device.
-  Works offline; changes made on two devices at once are merged, not overwritten.
+  Works offline; changes made on two devices at once are merged, not overwritten. Earlier
+  versions (menu → Earlier versions) restore the whole list as it was: the server keeps one every
+  10 minutes of changes and before any save that drops 3 or more todos, the last 30, up to 60 days.
 
 Without sync, your todos live only in this browser. The app asks the browser not to clear them,
 but export a backup now and then.
@@ -114,6 +127,10 @@ Good to know:
   devices sign themselves out on their next sync, also keeping their copy. Projects set up before
   this feature need `supabase/schema.sql` run again (it adds `delete_my_account` and makes saves
   from a deleted account fail).
+- **Earlier versions** live in `todo_list_versions`, written by a trigger on `todo_lists` (users
+  can only read their own; restoring saves the old list as a normal change, so it syncs and can be
+  undone). Projects set up before this feature need `supabase/schema.sql` run again; until then the
+  menu shows no versions.
 - Tabs take turns to sync (Web Locks), and each sync writes the device's list and its record of
   what the server has together, so a tab or a crash cannot leave them out of step.
 - `supabase/tests/run.sh` checks the SQL and its security rules on a plain PostgreSQL; CI runs it.
